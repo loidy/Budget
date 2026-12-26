@@ -5,7 +5,7 @@ name: budget-dev
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-budget}
@@ -15,7 +15,8 @@ services:
       # Exposed so `npx prisma studio` and psql work from the host.
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
-      - db-data:/var/lib/postgresql/data
+      # Postgres 18+ stores data under /var/lib/postgresql/<major>/docker.
+      - db-data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-budget} -d ${POSTGRES_DB:-budget}']
       interval: 5s
@@ -32,9 +33,9 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-    # Regenerating on start keeps the client in sync after a schema edit.
+    # Contract files are committed; re-emit on the host after a schema edit.
     # Migrations are a separate command: docker compose exec web npm run prisma:deploy
-    command: sh -c "npx prisma generate && npm run dev"
+    command: npm run dev
     ports:
       - '${WEB_PORT:-3000}:3000'
     volumes:
@@ -43,7 +44,6 @@ services:
       # where they would land as root-owned files.
       - node-modules:/app/node_modules
       - next-cache:/app/.next
-      - prisma-client:/app/src/generated
     depends_on:
       db:
         condition: service_healthy
@@ -53,4 +53,3 @@ volumes:
   db-data:
   node-modules:
   next-cache:
-  prisma-client:

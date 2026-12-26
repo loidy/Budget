@@ -6,7 +6,7 @@ import { fail } from '../i18n/fail';
 import { requireHouseAccess, requireHouseOwner, requireUser } from '../lib/auth-guard';
 import { newId } from '../lib/ids';
 import { newInviteToken } from '../lib/invites';
-import { prisma } from '../lib/prisma';
+import { db } from '../lib/prisma';
 import * as v from '../lib/validation';
 
 export interface NewHouseInput {
@@ -25,32 +25,30 @@ export async function createHouse(input: NewHouseInput): Promise<void> {
   const user = await requireUser();
   const houseId = v.id(input.id, 'id');
   const defaultAccountId = v.id(input.defaultAccountId, 'defaultAccountId');
-  const { _max } = await prisma.house.aggregate({ _max: { position: true } });
+  const { maxPosition } = await db.orm.public.House.aggregate((aggregate) => ({
+    maxPosition: aggregate.max('position'),
+  }));
 
-  await prisma.house.create({
-    data: {
-      id: houseId,
-      name: v.text(input.name, 'name'),
-      description: v.optionalText(input.description),
-      icon: v.houseIcon(input.icon),
-      position: (_max.position ?? -1) + 1,
-      ownerId: user.id,
-      accounts: {
-        create: {
-          id: defaultAccountId,
-          ...NEW_HOUSE_ACCOUNT,
-          name: v.text(input.defaultAccountName ?? NEW_HOUSE_ACCOUNT.name, 'defaultAccountName'),
-        },
-      },
-      labels: {
-        create: {
-          id: v.id(input.defaultLabelId, 'defaultLabelId'),
-          name: v.text(input.defaultLabelName ?? NEW_HOUSE_LABEL.name, 'defaultLabelName'),
-          color: NEW_HOUSE_LABEL.color,
-          accountId: defaultAccountId,
-        },
-      },
-    },
+  await db.orm.public.House.create({
+    id: houseId,
+    name: v.text(input.name, 'name'),
+    description: v.optionalText(input.description),
+    icon: v.houseIcon(input.icon),
+    position: (maxPosition ?? -1) + 1,
+    ownerId: user.id,
+    accounts: (accounts) =>
+      accounts.create({
+        id: defaultAccountId,
+        ...NEW_HOUSE_ACCOUNT,
+        name: v.text(input.defaultAccountName ?? NEW_HOUSE_ACCOUNT.name, 'defaultAccountName'),
+      }),
+    labels: (labels) =>
+      labels.create({
+        id: v.id(input.defaultLabelId, 'defaultLabelId'),
+        name: v.text(input.defaultLabelName ?? NEW_HOUSE_LABEL.name, 'defaultLabelName'),
+        color: NEW_HOUSE_LABEL.color,
+        accountId: defaultAccountId,
+      }),
   });
 
   revalidatePath('/');
@@ -62,13 +60,10 @@ export async function updateHouse(
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
 
-  await prisma.house.update({
-    where: { id: scopedHouseId },
-    data: {
-      name: v.text(input.name, 'name'),
-      description: v.optionalText(input.description),
-      icon: v.houseIcon(input.icon),
-    },
+  await db.orm.public.House.whereUnique({ id: scopedHouseId }).updateFirst({
+    name: v.text(input.name, 'name'),
+    description: v.optionalText(input.description),
+    icon: v.houseIcon(input.icon),
   });
 
   revalidatePath('/');
@@ -77,7 +72,7 @@ export async function updateHouse(
 export async function deleteHouse(houseId: string): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseOwner(houseId);
 
-  await prisma.house.delete({ where: { id: scopedHouseId } });
+  await db.orm.public.House.whereUnique({ id: scopedHouseId }).deleteFirst();
 
   revalidatePath('/');
 }
@@ -86,10 +81,7 @@ export async function shareHouse(houseId: string, email: string): Promise<void> 
   const { user, houseId: scopedHouseId } = await requireHouseOwner(houseId);
   const memberEmail = v.email(email);
 
-  const member = await prisma.user.findUnique({
-    where: { email: memberEmail },
-    select: { id: true },
-  });
+  const member = await db.orm.public.User.whereUnique({ email: memberEmail }).select('id').first();
 
   if (!member) {
     return await fail('userNotFound');
@@ -99,10 +91,10 @@ export async function shareHouse(houseId: string, email: string): Promise<void> 
     return await fail('ownerAlreadyHasAccess');
   }
 
-  await prisma.houseMember.upsert({
-    where: { houseId_userId: { houseId: scopedHouseId, userId: member.id } },
+  await db.orm.public.HouseMember.upsert({
     create: { id: newId('member'), houseId: scopedHouseId, userId: member.id },
     update: {},
+    conflictOn: ['houseId', 'userId'],
   });
 
   revalidatePath('/');
@@ -111,9 +103,10 @@ export async function shareHouse(houseId: string, email: string): Promise<void> 
 export async function unshareHouse(houseId: string, userId: string): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseOwner(houseId);
 
-  await prisma.houseMember.deleteMany({
-    where: { houseId: scopedHouseId, userId: v.id(userId, 'userId') },
-  });
+  await db.orm.public.HouseMember.where({
+    houseId: scopedHouseId,
+    userId: v.id(userId, 'userId'),
+  }).deleteAll();
 
   revalidatePath('/');
 }
@@ -121,20 +114,16 @@ export async function unshareHouse(houseId: string, userId: string): Promise<voi
 export async function getOrCreateHouseInviteToken(houseId: string): Promise<string> {
   const { houseId: scopedHouseId } = await requireHouseOwner(houseId);
 
-  const existing = await prisma.houseInvite.findUnique({
-    where: { houseId: scopedHouseId },
-    select: { token: true },
-  });
+  const existing = await db.orm.public.HouseInvite.whereUnique({ houseId: scopedHouseId })
+    .select('token')
+    .first();
 
   if (existing) return existing.token;
 
-  const created = await prisma.houseInvite.create({
-    data: {
-      id: newId('invite'),
-      token: newInviteToken(),
-      houseId: scopedHouseId,
-    },
-    select: { token: true },
+  const created = await db.orm.public.HouseInvite.create({
+    id: newId('invite'),
+    token: newInviteToken(),
+    houseId: scopedHouseId,
   });
 
   return created.token;

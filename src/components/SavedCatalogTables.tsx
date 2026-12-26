@@ -7,10 +7,12 @@ import type { CatalogItem, CatalogKind, CatalogTableView, House } from '../types
 import { sanitizeCatalogViewState } from '../lib/catalogView';
 import { INLINE_INPUT_CLASS, DeleteConfirmButton } from './BudgetTableUi';
 import { IncomeExpenseTable } from './IncomeExpenseTable';
+import { useReadOnly } from './ReadOnlyProvider';
 
 export function SaveCatalogViewButton({ onSave }: { onSave: (name: string) => void }) {
   const t = useTranslations('catalog');
   const tc = useTranslations('common');
+  const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -25,11 +27,14 @@ export function SaveCatalogViewButton({ onSave }: { onSave: (name: string) => vo
   };
 
   const submit = () => {
+    if (readOnly) return;
     const trimmed = name.trim();
     if (!trimmed) return;
     onSave(trimmed);
     close();
   };
+
+  if (readOnly) return null;
 
   if (!open) {
     return (
@@ -92,6 +97,7 @@ function ViewTitleEditor({
   onRename: (name: string) => void;
 }) {
   const t = useTranslations('catalog');
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -110,6 +116,10 @@ function ViewTitleEditor({
   };
 
   const save = () => {
+    if (readOnly) {
+      cancel();
+      return;
+    }
     const trimmed = draft.trim();
     if (!trimmed) {
       cancel();
@@ -150,6 +160,7 @@ function ViewTitleEditor({
   return (
     <div className="flex items-center gap-1.5 min-w-0">
       <h3 className="text-lg font-semibold text-slate-900 truncate">{name}</h3>
+      {readOnly ? null : (
       <button
         type="button"
         onClick={() => setEditing(true)}
@@ -158,6 +169,7 @@ function ViewTitleEditor({
       >
         <Pencil className="w-3.5 h-3.5" />
       </button>
+      )}
     </div>
   );
 }

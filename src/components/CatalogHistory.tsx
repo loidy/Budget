@@ -19,6 +19,7 @@ import { formatMonthSlash, shiftMonthKey } from '../utils/formatters';
 import { DeleteConfirmButton } from './BudgetTableUi';
 import { IncomeExpenseTable } from './IncomeExpenseTable';
 import { MonthYearPicker } from './MonthYearPicker';
+import { useReadOnly } from './ReadOnlyProvider';
 
 function defaultLockMonth(todayMonthKey: string, minMonthKey?: string): string {
   const previous = shiftMonthKey(todayMonthKey, -1);
@@ -37,15 +38,19 @@ export function LockCatalogButton({
 }) {
   const t = useTranslations('catalog');
   const tc = useTranslations('common');
+  const readOnly = useReadOnly();
   const latest = latestCatalogValidUntil(house);
   const minMonthKey = latest ? shiftMonthKey(latest, 1) : undefined;
   const [open, setOpen] = useState(false);
   const [monthKey, setMonthKey] = useState(() => defaultLockMonth(todayMonthKey, minMonthKey));
 
   const openForm = () => {
+    if (readOnly) return;
     setMonthKey(defaultLockMonth(todayMonthKey, minMonthKey));
     setOpen(true);
   };
+
+  if (readOnly) return null;
 
   if (!open) {
     return (
@@ -194,6 +199,7 @@ function SnapshotTable({
   onDeleteSnapshot: (snapshotId: string) => void;
 }) {
   const t = useTranslations('catalog');
+  const readOnly = useReadOnly();
   const bounds = snapshotValidUntilBounds(house, snapshot.id);
 
   return (
@@ -209,6 +215,11 @@ function SnapshotTable({
           </h3>
         }
         headerActions={
+          readOnly ? (
+            <span className="text-xs font-medium text-slate-500">
+              {t('validUntil', { month: formatMonthSlash(snapshot.validUntil) })}
+            </span>
+          ) : (
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium text-slate-500">{t('validUntilLabel')}</span>
             <MonthYearPicker
@@ -223,6 +234,7 @@ function SnapshotTable({
               title={t('deleteHistoryTable')}
             />
           </div>
+          )
         }
         onSaveItem={onSaveItem}
         onDeleteItem={onDeleteItem}

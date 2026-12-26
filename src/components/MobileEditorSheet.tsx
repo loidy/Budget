@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useReadOnly } from './ReadOnlyProvider';
 
 interface MobileEditorSheetProps {
   open: boolean;
@@ -21,6 +22,7 @@ export function MobileEditorSheet({
   children,
 }: MobileEditorSheetProps) {
   const t = useTranslations('common');
+  const readOnly = useReadOnly();
   useEffect(() => {
     if (!open) return;
     if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
@@ -66,7 +68,8 @@ export function MobileEditorSheet({
             <button
               type="button"
               onClick={onSave}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-500"
+              disabled={readOnly}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50"
               title={t('save')}
               aria-label={t('save')}
             >

@@ -1,5 +1,5 @@
 import { isInviteToken } from './invites';
-import { prisma } from './prisma';
+import { db } from './prisma';
 
 export type OpenUserInvite = {
   name: string;
@@ -9,8 +9,7 @@ export type OpenUserInvite = {
 export async function getOpenUserInvite(token: string): Promise<OpenUserInvite | null> {
   if (!isInviteToken(token)) return null;
 
-  return prisma.userInvite.findFirst({
-    where: { token, consumedAt: null },
-    select: { name: true, email: true },
-  });
+  return db.orm.public.UserInvite.where({ token, consumedAt: null })
+    .select('name', 'email')
+    .first();
 }

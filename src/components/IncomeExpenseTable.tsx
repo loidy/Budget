@@ -45,6 +45,7 @@ import {
 } from './BudgetTableUi';
 import { MobileEditorSheet } from './MobileEditorSheet';
 import { MobileRowCard } from './MobileRowCard';
+import { useReadOnly } from './ReadOnlyProvider';
 
 const COLUMN_COUNT = 8;
 
@@ -105,6 +106,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
   const tc = useTranslations('common');
   const { formatCurrency, formatSignedCurrency, accountSelectLabel, formatExpenseIncomePercent, collator } =
     useBudgetFormat();
+  const readOnly = useReadOnly();
   const resolvedTitle = title ?? t('defaultTitle');
   const catalogRows = useMemo(
     () => getCatalogRows(house, catalogScopeById(house, snapshotId)),
@@ -151,7 +153,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
   }, [filteredItems, sortKey, sortDir, canonicalIndex, collator]);
 
   const isChronologicalSort = sortKey === 'date' && sortDir === 'asc';
-  const reorderEnabled = isChronologicalSort && !inlineDraft;
+  const reorderEnabled = isChronologicalSort && !inlineDraft && !readOnly;
 
   const defaultKind = (): CatalogKind => {
     if (selectedKindIds.length === 1 && CATALOG_KINDS.includes(selectedKindIds[0] as CatalogKind)) {
@@ -166,6 +168,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
     beforeId?: string,
     afterId?: string
   ) => {
+    if (readOnly) return;
     const kind = preset?.kind ?? defaultKind();
     const defaultAccount =
       selectedAccountIds.length === 1 ? selectedAccountIds[0] : house.accounts[0]?.id || '';
@@ -199,6 +202,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
   };
 
   const startInlineEdit = (item: CatalogRow) => {
+    if (readOnly) return;
     setInlineDraft({
       mode: 'edit',
       insertIndex: -1,
@@ -216,7 +220,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
   };
 
   const saveInlineDraft = () => {
-    if (!inlineDraft || !inlineDraft.name.trim()) return;
+    if (readOnly || !inlineDraft || !inlineDraft.name.trim()) return;
 
     const amountNum = parseFloat(inlineDraft.amount.replace(',', '.')) || 0;
     const dayNum = Math.min(Math.max(parseInt(inlineDraft.day, 10) || 1, 1), 31);
@@ -504,6 +508,8 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
             </td>
             <td className={`${PLAN_CELL_ACTIONS} border-slate-100`}>
               <div className="flex items-center justify-end gap-1.5">
+                {readOnly ? null : (
+                <>
                 <button
                   onClick={() => startInlineEdit(item)}
                   className="p-1 text-slate-400 hover:text-slate-800 rounded hover:bg-slate-100"
@@ -515,6 +521,8 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
                     onConfirm={() => onDeleteItem(item.id, snapshotId)}
                     title={tc('deleteItem')}
                   />
+                </>
+                )}
               </div>
             </td>
           </tr>
@@ -750,6 +758,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
               <tr>
                 <td colSpan={COLUMN_COUNT} className="py-12 text-center text-slate-400">
                   <div>{t('emptyFilter')}</div>
+                  {readOnly ? null : (
                   <button
                     type="button"
                     onClick={() => startInlineAdd(0)}
@@ -758,6 +767,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
                     <Plus className="w-3.5 h-3.5" />
                     {tc('addItem')}
                   </button>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -831,6 +841,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
         {displayItems.length === 0 && inlineDraft?.mode !== 'add' ? (
           <div className="py-12 text-center text-slate-400 px-4">
             <div>{t('emptyFilter')}</div>
+            {readOnly ? null : (
             <button
               type="button"
               onClick={() => startInlineAdd(0)}
@@ -839,6 +850,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
               <Plus className="w-4 h-4" />
               {tc('addItem')}
             </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -894,6 +906,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
                 </div>
               </MobileRowCard>
             ))}
+            {readOnly ? null : (
             <div className="px-4 py-3">
               <button
                 type="button"
@@ -917,6 +930,7 @@ export const IncomeExpenseTable: React.FC<IncomeExpenseTableProps> = ({
                 {tc('addItem')}
               </button>
             </div>
+            )}
           </div>
         )}
         {catalogSummary}
@@ -1017,6 +1031,7 @@ function InlineCatalogRow({
 }) {
   const t = useTranslations('catalog');
   const tc = useTranslations('common');
+  const readOnly = useReadOnly();
   const { accountSelectLabel } = useBudgetFormat();
   const kindSelectOptions = catalogKindSelectOptions(t);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -1045,7 +1060,7 @@ function InlineCatalogRow({
         return;
       }
       event.preventDefault();
-      onSave();
+      if (!readOnly) onSave();
     }
   };
 
@@ -1174,7 +1189,8 @@ function InlineCatalogRow({
           <button
             type="button"
             onClick={onSave}
-            className="p-1 text-white bg-blue-600 hover:bg-blue-500 rounded"
+            disabled={readOnly}
+            className="p-1 text-white bg-blue-600 hover:bg-blue-500 rounded disabled:opacity-50"
             title={tc('saveItem')}
           >
             <Check className="w-3.5 h-3.5" />

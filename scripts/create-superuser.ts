@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { parseArgs } from 'node:util';
 import { createAuth } from '../src/lib/auth';
-import { prisma } from '../src/lib/prisma';
+import { db } from '../src/lib/prisma';
 import * as v from '../src/lib/validation';
 
 function usage(): void {
@@ -104,5 +104,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.close();
   });

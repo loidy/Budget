@@ -8,17 +8,21 @@ import { DEFAULT_HOUSE_ICON } from '../lib/houseIcons';
 import { newId } from '../lib/ids';
 import type { SessionUser } from '../types';
 import { HouseIconPicker } from './HouseIconPicker';
+import { OfflineBanner } from './OfflineBanner';
+import { useReadOnly } from './ReadOnlyProvider';
 import { UserMenu } from './UserMenu';
 
 interface EmptyStateProps {
   user: SessionUser;
+  savedAt?: string;
 }
 
 /** Shown when the signed-in user has no owned or shared houses yet. */
-export function EmptyState({ user }: EmptyStateProps) {
+export function EmptyState({ user, savedAt }: EmptyStateProps) {
   const t = useTranslations('houses');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
+  const readOnly = useReadOnly();
   const [isLoading, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -27,7 +31,7 @@ export function EmptyState({ user }: EmptyStateProps) {
 
   const handleCreateHouse = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
+    if (readOnly || !name.trim()) return;
     setError(null);
 
     startTransition(async () => {
@@ -50,6 +54,7 @@ export function EmptyState({ user }: EmptyStateProps) {
 
   return (
     <div className="min-h-screen bg-slate-100/70">
+      <OfflineBanner savedAt={savedAt} />
       <div className="bg-slate-900 text-white border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-end">
           <UserMenu user={user} />
@@ -65,6 +70,7 @@ export function EmptyState({ user }: EmptyStateProps) {
           <h1 className="text-lg font-bold text-slate-900 text-center">{t('emptyTitle')}</h1>
           <p className="text-sm text-slate-500 mt-2 text-center">{t('emptyLead')}</p>
 
+          {readOnly ? null : (
           <form onSubmit={handleCreateHouse} className="mt-6 space-y-3">
             <input
               type="text"
@@ -91,6 +97,7 @@ export function EmptyState({ user }: EmptyStateProps) {
               {t('createHouse')}
             </button>
           </form>
+          )}
 
           {error && <p className="mt-4 text-xs font-semibold text-rose-700">{error}</p>}
         </div>

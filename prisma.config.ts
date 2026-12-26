@@ -1,14 +1,16 @@
 import 'dotenv/config';
-import { defineConfig } from 'prisma/config';
+import { definePrismaConfig } from 'prisma/config';
+import { defineConfig as ormConfig } from '@prisma/orm-postgres/config';
 
-export default defineConfig({
-  schema: 'prisma/schema.prisma',
-  migrations: {
-    path: 'prisma/migrations',
-  },
-  datasource: {
-    // Read directly rather than via env() so `prisma generate` also works
-    // during image builds, where no database URL is available.
-    url: process.env.DATABASE_URL ?? '',
+export default definePrismaConfig({
+  orm: ormConfig({
+    contract: './prisma/contract.prisma',
+    db: {
+      // Empty during image builds, where no database is reachable.
+      connection: process.env.DATABASE_URL ?? '',
+    },
+  }),
+  skills: {
+    check: false,
   },
 });

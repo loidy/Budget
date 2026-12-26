@@ -6,7 +6,7 @@ import { errorText, fail } from '../i18n/fail';
 import { auth } from '../lib/auth';
 import { requireUser } from '../lib/auth-guard';
 import { isInvitePlaceholderEmail } from '../lib/invites';
-import { prisma } from '../lib/prisma';
+import { db } from '../lib/prisma';
 import * as v from '../lib/validation';
 
 async function parsePassword(value: unknown): Promise<string> {
@@ -120,10 +120,7 @@ export async function completeInvitedAccount(input: {
     return await fail('realEmailRequired');
   }
 
-  const existing = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
+  const existing = await db.orm.public.User.whereUnique({ email }).select('id').first();
 
   if (existing && existing.id !== user.id) {
     return await fail('emailTaken');
@@ -144,9 +141,10 @@ export async function completeInvitedAccount(input: {
     });
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { name, email, emailVerified: false },
+  await db.orm.public.User.whereUnique({ id: user.id }).updateFirst({
+    name,
+    email,
+    emailVerified: false,
   });
 
   revalidatePath('/');

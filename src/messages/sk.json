@@ -1,7 +1,15 @@
 {
   "meta": {
     "title": "Plánovač rozpočtu domu a firmy",
+    "shortName": "Rozpočet",
     "description": "Aplikácia na cash flow a rozpočet viacerých domov so synchronizovanými tabuľkami príjmov a výdavkov, mapovaním štítkov na účty, mesačnou časovou osou a interaktívnym grafom."
+  },
+  "offline": {
+    "banner": "Offline, len na prezeranie",
+    "savedAt": "Uložené {time}",
+    "retry": "Skúsiť znova",
+    "noDataTitle": "Zatiaľ nie sú uložené žiadne údaje",
+    "noDataLead": "Prihláste sa raz s pripojením, aby sa rozpočet načítal. Potom ho toto zariadenie zobrazí aj bez internetu."
   },
   "language": {
     "label": "Jazyk",

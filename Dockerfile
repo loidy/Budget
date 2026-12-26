@@ -2,7 +2,7 @@
 
 # Debian rather than Alpine so Tailwind's oxide engine and the Next.js SWC
 # binaries use their native glibc builds instead of the wasm fallbacks.
-ARG NODE_VERSION=24-bookworm-slim
+ARG NODE_VERSION=26-trixie-slim
 
 # ---------------------------------------------------------------------------
 # Shared base
@@ -20,13 +20,13 @@ RUN npm ci
 
 # ---------------------------------------------------------------------------
 # Development: Compose bind-mounts the source over /app, so this stage only
-# needs the toolchain and a generated Prisma client.
+# needs the toolchain and an emitted Prisma contract.
 # ---------------------------------------------------------------------------
 FROM base AS dev
 ENV NODE_ENV=development
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npx prisma generate
+RUN npx prisma contract emit
 EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
@@ -37,9 +37,9 @@ FROM base AS builder
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-# `next build` never touches the database, but Prisma's config loader still
-# expects the variable to be defined. Better Auth also reads its env at import.
-ENV DATABASE_URL=""
+# `next build` never touches the database, but Next.js still imports route
+# modules. Prisma and Better Auth need a defined URL at import time.
+ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build?schema=public"
 ENV BETTER_AUTH_SECRET="build-placeholder"
 ENV BETTER_AUTH_URL="http://localhost:3000"
 RUN npm run build
@@ -66,6 +66,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/package.json /app/tsconfig.json /app/prisma.config.ts ./
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
+COPY --from=builder --chown=nextjs:nodejs /app/migrations ./migrations
 COPY --from=builder --chown=nextjs:nodejs /app/scripts ./scripts
 COPY --from=builder --chown=nextjs:nodejs /app/src ./src
 

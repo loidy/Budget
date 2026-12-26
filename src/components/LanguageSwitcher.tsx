@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { setLocale } from '../actions/locale';
 import type { AppLocale } from '../i18n/config';
+import { useReadOnly } from './ReadOnlyProvider';
 
 interface LanguageSwitcherProps {
   variant?: 'light' | 'dark';
@@ -16,10 +17,11 @@ export function LanguageSwitcher({ variant = 'light' }: LanguageSwitcherProps) {
   const locale = useLocale();
   const router = useRouter();
   const t = useTranslations('language');
+  const readOnly = useReadOnly();
   const [pending, startTransition] = useTransition();
 
   const choose = (next: AppLocale) => {
-    if (next === locale || pending) return;
+    if (next === locale || pending || readOnly) return;
     startTransition(async () => {
       await setLocale(next);
       router.refresh();
@@ -43,7 +45,7 @@ export function LanguageSwitcher({ variant = 'light' }: LanguageSwitcherProps) {
             key={code}
             type="button"
             onClick={() => choose(code)}
-            disabled={pending}
+            disabled={pending || readOnly}
             aria-pressed={active}
             title={t(code)}
             className={`px-2 py-1 uppercase tracking-wide transition-colors disabled:opacity-60 ${

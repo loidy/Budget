@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { and } from '@prisma/orm-postgres/orm-client';
 import { requireHouseAccess } from '../lib/auth-guard';
 import { newId } from '../lib/ids';
-import { prisma } from '../lib/prisma';
+import { db, money } from '../lib/prisma';
 import type { BudgetItemOverride } from '../types';
 import * as v from '../lib/validation';
 
@@ -11,11 +12,10 @@ const ITEM_TYPES = ['income', 'expense'] as const;
 
 /** A month plan row is only created once the month actually deviates from the catalog. */
 async function ensureMonthPlan(houseId: string, monthKey: string): Promise<string> {
-  const plan = await prisma.monthPlan.upsert({
-    where: { houseId_monthKey: { houseId, monthKey } },
+  const plan = await db.orm.public.MonthPlan.upsert({
     create: { id: newId('plan'), houseId, monthKey },
     update: {},
-    select: { id: true },
+    conflictOn: ['houseId', 'monthKey'],
   });
 
   return plan.id;
@@ -25,7 +25,7 @@ function itemFields(item: BudgetItemOverride) {
   return {
     type: v.enumValue(item.type, ITEM_TYPES, 'type'),
     name: v.text(item.name, 'name'),
-    amount: v.amount(item.amount),
+    amount: money(v.amount(item.amount)),
     day: v.day(item.day),
     accountId: v.optionalId(item.accountId),
     labelId: v.optionalId(item.labelId),
@@ -44,8 +44,7 @@ export async function setOverride(
   const fields = itemFields(override);
   const isPaid = override.isPaid ?? null;
 
-  await prisma.planOverride.upsert({
-    where: { monthPlanId_originalItemId: { monthPlanId, originalItemId } },
+  await db.orm.public.PlanOverride.upsert({
     create: {
       id: v.id(override.id, 'id'),
       monthPlanId,
@@ -54,6 +53,7 @@ export async function setOverride(
       ...fields,
     },
     update: { isPaid, ...fields },
+    conflictOn: ['monthPlanId', 'originalItemId'],
   });
 
   revalidatePath('/');
@@ -66,15 +66,15 @@ export async function clearOverride(
   originalItemId: string
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.planOverride.deleteMany({
-    where: {
-      originalItemId: v.id(originalItemId, 'originalItemId'),
-      monthPlan: {
+  await db.orm.public.PlanOverride.where((override) =>
+    and(
+      override.originalItemId.eq(v.id(originalItemId, 'originalItemId')),
+      override.monthPlan.some({
         houseId: scopedHouseId,
         monthKey: v.monthKey(monthKey),
-      },
-    },
-  });
+      })
+    )
+  ).deleteAll();
 
   revalidatePath('/');
 }
@@ -87,13 +87,11 @@ export async function addCustomItem(
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
   const monthPlanId = await ensureMonthPlan(scopedHouseId, v.monthKey(monthKey));
 
-  await prisma.customItem.create({
-    data: {
-      id: v.id(item.id, 'id'),
-      monthPlanId,
-      isPaid: v.boolean(item.isPaid, false),
-      ...itemFields(item),
-    },
+  await db.orm.public.CustomItem.create({
+    id: v.id(item.id, 'id'),
+    monthPlanId,
+    isPaid: v.boolean(item.isPaid, false),
+    ...itemFields(item),
   });
 
   revalidatePath('/');
@@ -105,16 +103,15 @@ export async function updateCustomItem(
   item: BudgetItemOverride
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.customItem.updateMany({
-    where: {
-      id: v.id(item.id, 'id'),
-      monthPlan: {
+  await db.orm.public.CustomItem.where((row) =>
+    and(
+      row.id.eq(v.id(item.id, 'id')),
+      row.monthPlan.some({
         houseId: scopedHouseId,
         monthKey: v.monthKey(monthKey),
-      },
-    },
-    data: { isPaid: v.boolean(item.isPaid, false), ...itemFields(item) },
-  });
+      })
+    )
+  ).updateAll({ isPaid: v.boolean(item.isPaid, false), ...itemFields(item) });
 
   revalidatePath('/');
 }
@@ -125,15 +122,15 @@ export async function deleteCustomItem(
   customItemId: string
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.customItem.deleteMany({
-    where: {
-      id: v.id(customItemId, 'customItemId'),
-      monthPlan: {
+  await db.orm.public.CustomItem.where((row) =>
+    and(
+      row.id.eq(v.id(customItemId, 'customItemId')),
+      row.monthPlan.some({
         houseId: scopedHouseId,
         monthKey: v.monthKey(monthKey),
-      },
-    },
-  });
+      })
+    )
+  ).deleteAll();
 
   revalidatePath('/');
 }
@@ -150,10 +147,10 @@ export async function toggleSettled(
   const scopedItemId = v.id(itemId, 'itemId');
   const isSettled = v.boolean(settled, false);
 
-  await prisma.settledItem.upsert({
-    where: { monthPlanId_itemId: { monthPlanId, itemId: scopedItemId } },
+  await db.orm.public.SettledItem.upsert({
     create: { id: newId('settled'), monthPlanId, itemId: scopedItemId, settled: isSettled },
     update: { settled: isSettled },
+    conflictOn: ['monthPlanId', 'itemId'],
   });
 
   revalidatePath('/');
@@ -182,10 +179,12 @@ export async function reorderPlanItems(
     });
   }
 
-  await prisma.$transaction([
-    prisma.planItemOrder.deleteMany({ where: { monthPlanId } }),
-    ...(rows.length > 0 ? [prisma.planItemOrder.createMany({ data: rows })] : []),
-  ]);
+  await db.transaction(async (tx) => {
+    await tx.orm.public.PlanItemOrder.where({ monthPlanId }).deleteAll();
+    if (rows.length > 0) {
+      await tx.orm.public.PlanItemOrder.createAll(rows);
+    }
+  });
 
   revalidatePath('/');
 }
@@ -202,30 +201,30 @@ export async function setOpeningBalance(
   const scopedAccountId = v.id(accountId, 'accountId');
 
   if (amount === null) {
-    await prisma.openingBalance.deleteMany({
-      where: {
-        accountId: scopedAccountId,
-        monthPlan: {
+    await db.orm.public.OpeningBalance.where((row) =>
+      and(
+        row.accountId.eq(scopedAccountId),
+        row.monthPlan.some({
           houseId: scopedHouseId,
           monthKey: scopedMonthKey,
-        },
-      },
-    });
+        })
+      )
+    ).deleteAll();
     revalidatePath('/');
     return;
   }
 
   const monthPlanId = await ensureMonthPlan(scopedHouseId, scopedMonthKey);
 
-  await prisma.openingBalance.upsert({
-    where: { monthPlanId_accountId: { monthPlanId, accountId: scopedAccountId } },
+  await db.orm.public.OpeningBalance.upsert({
     create: {
       id: newId('ob'),
       monthPlanId,
       accountId: scopedAccountId,
-      amount: v.amount(amount),
+      amount: money(v.amount(amount)),
     },
-    update: { amount: v.amount(amount) },
+    update: { amount: money(v.amount(amount)) },
+    conflictOn: ['monthPlanId', 'accountId'],
   });
 
   revalidatePath('/');

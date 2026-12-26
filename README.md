@@ -33,6 +33,21 @@ The app is a single dynamic page behind Better Auth. Data is read on the server
 for the signed-in user, mutated through server actions, and re-rendered from
 the database after every write.
 
+### Install and offline use
+
+The production build is a Progressive Web App. After you open the HTTPS site
+once while signed in, you can add it to a phone home screen and reopen it
+without a connection. The last loaded budget is stored on the device and shown
+in view-only mode: tabs, houses, months, filters, and charts still work, but
+nothing can be edited until the connection returns.
+
+On iPhone, use Share → Add to Home Screen. The installed app may ask you to
+sign in again the first time. Offline install and caching need HTTPS;
+`localhost` is enough for desktop testing, but `http://<LAN IP>:3000` is not.
+
+The first launch must be online. Saved data stays on the phone until you sign
+out or the login page opens, and it is not encrypted by the app.
+
 | Path | Purpose |
 | --- | --- |
 | `src/app/page.tsx` | Server component; requires a session, loads that user's houses |
@@ -45,7 +60,7 @@ the database after every write.
 | `src/lib/auth-guard.ts` | Session and house ownership/membership checks |
 | `src/lib/houses.ts` | Loads rows and maps them to the `House` shape the UI expects |
 | `src/utils/budgetLogic.ts` | Pure domain logic: plan resolution and cash flow |
-| `prisma/schema.prisma` | Database schema |
+| `prisma/contract.prisma` | Database contract |
 
 Mutations are applied to a local copy with `useOptimistic` first, so the UI
 responds immediately, then persisted. Ids are generated on the client so the
@@ -81,9 +96,9 @@ amounts are meaningful (offsets and reimbursements).
 
 ## Development
 
-`docker compose up` bind-mounts the source, so edits hot-reload. `node_modules`,
-`.next`, and the generated Prisma client live in named volumes so container
-builds never write root-owned files into your working tree.
+`docker compose up` bind-mounts the source, so edits hot-reload. `node_modules`
+and `.next` live in named volumes so container builds never write root-owned
+files into your working tree.
 
 ```bash
 docker compose up              # start
@@ -98,21 +113,23 @@ Useful commands, run from the host against the exposed Postgres port:
 ```bash
 npm install                    # needed once for editor IntelliSense
 npx prisma studio              # browse the data
-npx prisma migrate dev --name <name>   # create a migration after editing the schema
+npx prisma contract emit       # refresh contract.json / contract.d.ts
+npx prisma migration plan --name <name>   # create a migration after editing the contract
+npx prisma db migrate          # apply pending migrations
 npm run lint                   # typecheck
 ```
 
-After changing `prisma/schema.prisma`, create the migration on the host as above;
-the container regenerates its Prisma client on the next start.
+After changing `prisma/contract.prisma`, emit the contract and create the
+migration on the host as above.
 
 ### Running without Docker
 
-You need a PostgreSQL 17 instance and `DATABASE_URL` plus `BETTER_AUTH_SECRET`
+You need a PostgreSQL 18 instance and `DATABASE_URL` plus `BETTER_AUTH_SECRET`
 in `.env`:
 
 ```bash
 npm install
-npx prisma migrate deploy
+npx prisma db migrate
 npm run create-superuser -- --email you@example.com --password '<password>' --name 'Your Name'
 npm run dev
 ```

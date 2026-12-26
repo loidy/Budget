@@ -9,6 +9,7 @@ import { DEFAULT_HOUSE_ICON } from '../lib/houseIcons';
 import { HouseGlyph, HouseIconPicker } from './HouseIconPicker';
 import { HouseSettingsModal } from './HouseSettingsModal';
 import { ModalPortal } from './ModalPortal';
+import { useReadOnly } from './ReadOnlyProvider';
 import { UserMenu } from './UserMenu';
 
 interface HouseSelectorProps {
@@ -38,6 +39,7 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
 }) => {
   const t = useTranslations('houses');
   const tc = useTranslations('common');
+  const readOnly = useReadOnly();
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [settingsHouseId, setSettingsHouseId] = useState<string | null>(null);
   const [houseMenuOpen, setHouseMenuOpen] = useState(false);
@@ -69,6 +71,7 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
   }, [houseMenuOpen]);
 
   const handleOpenAdd = () => {
+    if (readOnly) return;
     setHouseMenuOpen(false);
     setNewName('');
     setNewDesc('');
@@ -78,7 +81,7 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
 
   const handleSaveAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (readOnly || !newName.trim()) return;
     onAddHouse(newName.trim(), newDesc.trim(), newIcon);
     setIsAddModalOpen(false);
   };
@@ -116,6 +119,7 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
             </span>
           )}
         </button>
+        {readOnly ? null : (
         <button
           type="button"
           onClick={() => handleOpenSettings(house)}
@@ -128,11 +132,12 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
         >
           <MoreVertical className="w-3.5 h-3.5" />
         </button>
+        )}
       </div>
     );
   });
 
-  const addHouseButton = (
+  const addHouseButton = readOnly ? null : (
       <button
         onClick={handleOpenAdd}
         className="p-1.5 rounded-lg bg-slate-800/50 hover:bg-slate-800 text-blue-400 border border-dashed border-slate-700 hover:border-blue-500 transition-colors shrink-0"
@@ -206,6 +211,7 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
                 </li>
               );
             })}
+            {readOnly ? null : (
             <li className="mt-1 border-t border-slate-700 pt-1">
               <button
                 type="button"
@@ -216,10 +222,11 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
                 <span>{t('newHouse')}</span>
               </button>
             </li>
+            )}
           </ul>
         )}
       </div>
-      {activeHouse && (
+      {activeHouse && !readOnly && (
         <button
           type="button"
           onClick={() => handleOpenSettings(activeHouse)}
@@ -309,7 +316,8 @@ export const HouseSelector: React.FC<HouseSelectorProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg shadow-sm"
+                  disabled={readOnly}
+                  className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg shadow-sm"
                 >
                   {t('createHouse')}
                 </button>

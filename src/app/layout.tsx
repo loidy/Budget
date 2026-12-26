@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
+import { PwaRegister } from '../components/PwaRegister';
+import { ReadOnlyProvider } from '../components/ReadOnlyProvider';
 import './globals.css';
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  themeColor: '#2563eb',
 };
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,6 +19,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
+    applicationName: t('shortName'),
+    appleWebApp: {
+      capable: true,
+      title: t('shortName'),
+      statusBarStyle: 'default',
+    },
     openGraph: {
       title,
       description,
@@ -35,7 +44,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={locale}>
       <body>
         <NextIntlClientProvider locale={locale} messages={messages}>
-          {children}
+          <ReadOnlyProvider>
+            <PwaRegister />
+            {children}
+          </ReadOnlyProvider>
         </NextIntlClientProvider>
       </body>
     </html>

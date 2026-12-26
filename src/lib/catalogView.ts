@@ -256,9 +256,9 @@ export function searchParamsFromRecord(
 }
 
 export function catalogViewFromRecord(view: {
-  kindIds: string[];
-  accountIds: string[];
-  labelIds: string[];
+  kindIds: readonly string[];
+  accountIds: readonly string[];
+  labelIds: readonly string[];
   sortKey: string;
   sortDir: string;
 }): CatalogViewState {

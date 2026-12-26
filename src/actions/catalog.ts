@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { and } from '@prisma/orm-postgres/orm-client';
 import { errorText } from '../i18n/fail';
 import { requireHouseAccess } from '../lib/auth-guard';
-import { prisma } from '../lib/prisma';
+import { db, money } from '../lib/prisma';
 import {
   CATALOG_KINDS,
   type CatalogItem,
@@ -20,7 +21,7 @@ const FREQUENCIES = ['monthly', 'annual'] as const satisfies readonly ExpenseFre
 function incomeFields(income: IncomeItem) {
   return {
     name: v.text(income.name, 'name'),
-    amount: v.amount(income.amount),
+    amount: money(v.amount(income.amount)),
     day: v.day(income.day),
     labelId: v.optionalId(income.labelId),
     accountId: v.optionalId(income.accountId),
@@ -34,7 +35,7 @@ function expenseFields(expense: ExpenseItem) {
 
   return {
     name: v.text(expense.name, 'name'),
-    amount: v.amount(expense.amount),
+    amount: money(v.amount(expense.amount)),
     day: v.day(expense.day),
     frequency,
     month: frequency === 'annual' ? (v.monthNumber(expense.month) ?? 1) : null,
@@ -59,10 +60,12 @@ async function requireCatalogSnapshot(
 ): Promise<string | null> {
   if (!snapshotId) return null;
   const scopedSnapshotId = v.id(snapshotId, 'snapshotId');
-  const found = await prisma.catalogSnapshot.findFirst({
-    where: { id: scopedSnapshotId, houseId },
-    select: { id: true },
-  });
+  const found = await db.orm.public.CatalogSnapshot.where({
+    id: scopedSnapshotId,
+    houseId,
+  })
+    .select('id')
+    .first();
   if (!found) {
     throw new v.ValidationError(await errorText('snapshotNotInHouse'));
   }
@@ -72,24 +75,26 @@ async function requireCatalogSnapshot(
 async function nextCatalogPosition(houseId: string, snapshotId?: string | null): Promise<number> {
   const where = { houseId, ...snapshotFilter(snapshotId) };
   const [incomeMax, expenseMax] = await Promise.all([
-    prisma.income.aggregate({ where, _max: { position: true } }),
-    prisma.expense.aggregate({ where, _max: { position: true } }),
+    db.orm.public.Income.where(where).aggregate((aggregate) => ({
+      maxPosition: aggregate.max('position'),
+    })),
+    db.orm.public.Expense.where(where).aggregate((aggregate) => ({
+      maxPosition: aggregate.max('position'),
+    })),
   ]);
 
-  return Math.max(incomeMax._max.position ?? -1, expenseMax._max.position ?? -1) + 1;
+  return Math.max(incomeMax.maxPosition ?? -1, expenseMax.maxPosition ?? -1) + 1;
 }
 
 export async function createIncome(houseId: string, income: IncomeItem): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
   const position = await nextCatalogPosition(scopedHouseId);
 
-  await prisma.income.create({
-    data: {
-      id: v.id(income.id, 'id'),
-      houseId: scopedHouseId,
-      position,
-      ...incomeFields(income),
-    },
+  await db.orm.public.Income.create({
+    id: v.id(income.id, 'id'),
+    houseId: scopedHouseId,
+    position,
+    ...incomeFields(income),
   });
 
   revalidatePath('/');
@@ -97,19 +102,20 @@ export async function createIncome(houseId: string, income: IncomeItem): Promise
 
 export async function updateIncome(houseId: string, income: IncomeItem): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.income.updateMany({
-    where: { id: v.id(income.id, 'id'), houseId: scopedHouseId },
-    data: incomeFields(income),
-  });
+  await db.orm.public.Income.where({
+    id: v.id(income.id, 'id'),
+    houseId: scopedHouseId,
+  }).updateAll(incomeFields(income));
 
   revalidatePath('/');
 }
 
 export async function deleteIncome(houseId: string, incomeId: string): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.income.deleteMany({
-    where: { id: v.id(incomeId, 'incomeId'), houseId: scopedHouseId },
-  });
+  await db.orm.public.Income.where({
+    id: v.id(incomeId, 'incomeId'),
+    houseId: scopedHouseId,
+  }).deleteAll();
 
   revalidatePath('/');
 }
@@ -118,13 +124,11 @@ export async function createExpense(houseId: string, expense: ExpenseItem): Prom
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
   const position = await nextCatalogPosition(scopedHouseId);
 
-  await prisma.expense.create({
-    data: {
-      id: v.id(expense.id, 'id'),
-      houseId: scopedHouseId,
-      position,
-      ...expenseFields(expense),
-    },
+  await db.orm.public.Expense.create({
+    id: v.id(expense.id, 'id'),
+    houseId: scopedHouseId,
+    position,
+    ...expenseFields(expense),
   });
 
   revalidatePath('/');
@@ -132,19 +136,20 @@ export async function createExpense(houseId: string, expense: ExpenseItem): Prom
 
 export async function updateExpense(houseId: string, expense: ExpenseItem): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.expense.updateMany({
-    where: { id: v.id(expense.id, 'id'), houseId: scopedHouseId },
-    data: expenseFields(expense),
-  });
+  await db.orm.public.Expense.where({
+    id: v.id(expense.id, 'id'),
+    houseId: scopedHouseId,
+  }).updateAll(expenseFields(expense));
 
   revalidatePath('/');
 }
 
 export async function deleteExpense(houseId: string, expenseId: string): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  await prisma.expense.deleteMany({
-    where: { id: v.id(expenseId, 'expenseId'), houseId: scopedHouseId },
-  });
+  await db.orm.public.Expense.where({
+    id: v.id(expenseId, 'expenseId'),
+    houseId: scopedHouseId,
+  }).deleteAll();
 
   revalidatePath('/');
 }
@@ -165,26 +170,22 @@ export async function saveCatalogItem(
   if (!previousKind) {
     const position = await nextCatalogPosition(scopedHouseId, scopedSnapshotId);
     if (isIncomeKind(kind)) {
-      await prisma.income.create({
-        data: {
-          id,
-          houseId: scopedHouseId,
-          snapshotId: scopedSnapshotId,
-          sourceItemId: null,
-          position,
-          ...incomeFields(catalogItemToIncome(saved)),
-        },
+      await db.orm.public.Income.create({
+        id,
+        houseId: scopedHouseId,
+        snapshotId: scopedSnapshotId,
+        sourceItemId: null,
+        position,
+        ...incomeFields(catalogItemToIncome(saved)),
       });
     } else {
-      await prisma.expense.create({
-        data: {
-          id,
-          houseId: scopedHouseId,
-          snapshotId: scopedSnapshotId,
-          sourceItemId: null,
-          position,
-          ...expenseFields(catalogItemToExpense(saved)),
-        },
+      await db.orm.public.Expense.create({
+        id,
+        houseId: scopedHouseId,
+        snapshotId: scopedSnapshotId,
+        sourceItemId: null,
+        position,
+        ...expenseFields(catalogItemToExpense(saved)),
       });
     }
     revalidatePath('/');
@@ -194,62 +195,52 @@ export async function saveCatalogItem(
   const prev = v.enumValue(previousKind, CATALOG_KINDS, 'previousKind');
 
   if (isIncomeKind(prev) && isIncomeKind(kind)) {
-    await prisma.income.updateMany({
-      where: { id, houseId: scopedHouseId, ...scope },
-      data: incomeFields(catalogItemToIncome(saved)),
-    });
+    await db.orm.public.Income.where({ id, houseId: scopedHouseId, ...scope }).updateAll(
+      incomeFields(catalogItemToIncome(saved))
+    );
   } else if (!isIncomeKind(prev) && !isIncomeKind(kind)) {
-    await prisma.expense.updateMany({
-      where: { id, houseId: scopedHouseId, ...scope },
-      data: expenseFields(catalogItemToExpense(saved)),
-    });
+    await db.orm.public.Expense.where({ id, houseId: scopedHouseId, ...scope }).updateAll(
+      expenseFields(catalogItemToExpense(saved))
+    );
   } else if (isIncomeKind(prev)) {
-    const existing = await prisma.income.findFirst({
-      where: { id, houseId: scopedHouseId, ...scope },
-      select: { position: true, sourceItemId: true },
-    });
+    const existing = await db.orm.public.Income.where({ id, houseId: scopedHouseId, ...scope })
+      .select('position', 'sourceItemId')
+      .first();
     if (existing) {
-      await prisma.$transaction([
-        prisma.income.deleteMany({ where: { id, houseId: scopedHouseId, ...scope } }),
-        prisma.expense.create({
-          data: {
-            id,
-            houseId: scopedHouseId,
-            snapshotId: scopedSnapshotId,
-            sourceItemId: existing.sourceItemId,
-            position: existing.position,
-            ...expenseFields(catalogItemToExpense(saved)),
-          },
-        }),
-        prisma.planOverride.updateMany({
-          where: { originalItemId: id, monthPlan: { houseId: scopedHouseId } },
-          data: { type: 'expense' },
-        }),
-      ]);
+      await db.transaction(async (tx) => {
+        await tx.orm.public.Income.where({ id, houseId: scopedHouseId, ...scope }).deleteAll();
+        await tx.orm.public.Expense.create({
+          id,
+          houseId: scopedHouseId,
+          snapshotId: scopedSnapshotId,
+          sourceItemId: existing.sourceItemId,
+          position: existing.position,
+          ...expenseFields(catalogItemToExpense(saved)),
+        });
+        await tx.orm.public.PlanOverride.where((override) =>
+          and(override.originalItemId.eq(id), override.monthPlan.some({ houseId: scopedHouseId }))
+        ).updateAll({ type: 'expense' });
+      });
     }
   } else {
-    const existing = await prisma.expense.findFirst({
-      where: { id, houseId: scopedHouseId, ...scope },
-      select: { position: true, sourceItemId: true },
-    });
+    const existing = await db.orm.public.Expense.where({ id, houseId: scopedHouseId, ...scope })
+      .select('position', 'sourceItemId')
+      .first();
     if (existing) {
-      await prisma.$transaction([
-        prisma.expense.deleteMany({ where: { id, houseId: scopedHouseId, ...scope } }),
-        prisma.income.create({
-          data: {
-            id,
-            houseId: scopedHouseId,
-            snapshotId: scopedSnapshotId,
-            sourceItemId: existing.sourceItemId,
-            position: existing.position,
-            ...incomeFields(catalogItemToIncome(saved)),
-          },
-        }),
-        prisma.planOverride.updateMany({
-          where: { originalItemId: id, monthPlan: { houseId: scopedHouseId } },
-          data: { type: 'income' },
-        }),
-      ]);
+      await db.transaction(async (tx) => {
+        await tx.orm.public.Expense.where({ id, houseId: scopedHouseId, ...scope }).deleteAll();
+        await tx.orm.public.Income.create({
+          id,
+          houseId: scopedHouseId,
+          snapshotId: scopedSnapshotId,
+          sourceItemId: existing.sourceItemId,
+          position: existing.position,
+          ...incomeFields(catalogItemToIncome(saved)),
+        });
+        await tx.orm.public.PlanOverride.where((override) =>
+          and(override.originalItemId.eq(id), override.monthPlan.some({ houseId: scopedHouseId }))
+        ).updateAll({ type: 'income' });
+      });
     }
   }
 
@@ -266,10 +257,10 @@ export async function deleteCatalogItem(
   const scopedSnapshotId = await requireCatalogSnapshot(scopedHouseId, snapshotId);
   const scope = snapshotFilter(scopedSnapshotId);
 
-  await prisma.$transaction([
-    prisma.income.deleteMany({ where: { id, houseId: scopedHouseId, ...scope } }),
-    prisma.expense.deleteMany({ where: { id, houseId: scopedHouseId, ...scope } }),
-  ]);
+  await db.transaction(async (tx) => {
+    await tx.orm.public.Income.where({ id, houseId: scopedHouseId, ...scope }).deleteAll();
+    await tx.orm.public.Expense.where({ id, houseId: scopedHouseId, ...scope }).deleteAll();
+  });
 
   revalidatePath('/');
 }
@@ -292,18 +283,20 @@ export async function reorderCatalogItems(
     ids.push(itemId);
   }
 
-  await prisma.$transaction(
-    ids.flatMap((itemId, position) => [
-      prisma.income.updateMany({
-        where: { id: itemId, houseId: scopedHouseId, ...scope },
-        data: { position },
-      }),
-      prisma.expense.updateMany({
-        where: { id: itemId, houseId: scopedHouseId, ...scope },
-        data: { position },
-      }),
-    ])
-  );
+  await db.transaction(async (tx) => {
+    for (const [position, itemId] of ids.entries()) {
+      await tx.orm.public.Income.where({
+        id: itemId,
+        houseId: scopedHouseId,
+        ...scope,
+      }).updateAll({ position });
+      await tx.orm.public.Expense.where({
+        id: itemId,
+        houseId: scopedHouseId,
+        ...scope,
+      }).updateAll({ position });
+    }
+  });
 
   revalidatePath('/');
 }

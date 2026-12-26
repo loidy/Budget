@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth';
-import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { prismaAdapter } from '@prisma/orm-better-auth';
 import { nextCookies } from 'better-auth/next-js';
-import { prisma } from './prisma';
+import { db } from './prisma';
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -15,7 +15,7 @@ export function createAuth(options: { withNextCookies?: boolean } = {}) {
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
     trustedOrigins: process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : [],
-    database: prismaAdapter(prisma, { provider: 'postgresql' }),
+    database: prismaAdapter(db),
     emailAndPassword: { enabled: true },
     socialProviders: googleAuthEnabled
       ? {

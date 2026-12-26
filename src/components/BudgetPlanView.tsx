@@ -45,6 +45,7 @@ import {
 } from './BudgetTableUi';
 import { MobileEditorSheet } from './MobileEditorSheet';
 import { MobileRowCard } from './MobileRowCard';
+import { useReadOnly } from './ReadOnlyProvider';
 
 const UNLABELED_ID = '__unlabeled__';
 const COLUMN_COUNT = 10;
@@ -122,6 +123,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
   const tCashflow = useTranslations('cashflow');
   const { formatCurrency, formatSignedCurrency, getMonthName, accountSelectLabel, collator } =
     useBudgetFormat();
+  const readOnly = useReadOnly();
   const { year, month } = parseMonthKey(monthKey);
   const isCurrentMonth = monthKey === todayMonthKey;
 
@@ -150,6 +152,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
   };
 
   const startInlineAdd = (insertIndex: number, presetDay?: number, beforeId?: string, afterId?: string) => {
+    if (readOnly) return;
     const defaultDay = Math.min(isCurrentMonth ? currentDay : 1, 28);
     const nextDay = String(presetDay ?? defaultDay);
     const defaultAccount =
@@ -174,6 +177,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
   };
 
   const startInlineEdit = (item: ResolvedBudgetItem) => {
+    if (readOnly) return;
     const signedAmount = item.type === 'income' ? item.amount : -item.amount;
     setInlineDraft({
       mode: 'edit',
@@ -193,7 +197,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
   };
 
   const saveInlineDraft = () => {
-    if (!inlineDraft || !inlineDraft.name.trim()) return;
+    if (readOnly || !inlineDraft || !inlineDraft.name.trim()) return;
 
     const amountNum = parseFloat(inlineDraft.amount.replace(',', '.')) || 0;
     const dayNum = Math.min(Math.max(parseInt(inlineDraft.day, 10) || 1, 1), 31);
@@ -297,7 +301,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
   }, [filteredItems, sortKey, sortDir, canonicalIndex, collator]);
 
   const isChronologicalSort = sortKey === 'day' && sortDir === 'asc';
-  const reorderEnabled = isChronologicalSort && !inlineDraft;
+  const reorderEnabled = isChronologicalSort && !inlineDraft && !readOnly;
 
   const clearDragState = () => {
     setDraggingId(null);
@@ -512,7 +516,8 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
             ) : (
               <button
                 onClick={() => onToggleSettled(item.id, !item.isPaid)}
-                className="text-slate-400 hover:text-blue-600 transition-colors"
+                disabled={readOnly}
+                className="text-slate-400 hover:text-blue-600 transition-colors disabled:hover:text-slate-400"
                 title={item.isPaid ? t('markUnpaid') : t('markPaid')}
               >
                 {item.isPaid ? (
@@ -631,7 +636,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
 
           <td className={`${PLAN_CELL_ACTIONS} border-slate-100`}>
             <div className="flex items-center justify-end gap-1.5">
-              {isCorrection ? null : (
+              {isCorrection || readOnly ? null : (
                 <>
               <button
                 onClick={() => startInlineEdit(item)}
@@ -923,6 +928,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
               <tr>
                 <td colSpan={COLUMN_COUNT} className="py-12 text-center text-slate-400">
                   <div>{t('emptyFilter')}</div>
+                  {readOnly ? null : (
                   <button
                     type="button"
                     onClick={() => startInlineAdd(0)}
@@ -931,6 +937,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
                     <Plus className="w-3.5 h-3.5" />
                     {tc('addItem')}
                   </button>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -996,6 +1003,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
         {displayItems.length === 0 && inlineDraft?.mode !== 'add' ? (
           <div className="py-12 text-center text-slate-400 px-4">
             <div>{t('emptyFilter')}</div>
+            {readOnly ? null : (
             <button
               type="button"
               onClick={() => startInlineAdd(0)}
@@ -1004,6 +1012,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
               <Plus className="w-4 h-4" />
               {tc('addItem')}
             </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -1074,6 +1083,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
                 </React.Fragment>
               );
             })}
+            {readOnly ? null : (
             <div className="px-4 py-3">
               <button
                 type="button"
@@ -1093,6 +1103,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
                 {tc('addItem')}
               </button>
             </div>
+            )}
           </div>
         )}
         {planSummary}
@@ -1103,6 +1114,7 @@ export const BudgetPlanView: React.FC<BudgetPlanViewProps> = ({
       accounts={house.accounts}
       openingBalances={openingBalances}
       onSetOpeningBalance={onSetOpeningBalance}
+      readOnly={readOnly}
     />
     </>
   );
@@ -1112,10 +1124,12 @@ function OpeningBalancesPanel({
   accounts,
   openingBalances,
   onSetOpeningBalance,
+  readOnly = false,
 }: {
   accounts: BankAccount[];
   openingBalances: Record<string, AccountOpeningBalance>;
   onSetOpeningBalance: (accountId: string, amount: number | null) => void;
+  readOnly?: boolean;
 }) {
   const t = useTranslations('plan');
   const { formatCurrency, formatSignedCurrency } = useBudgetFormat();
@@ -1124,6 +1138,7 @@ function OpeningBalancesPanel({
   if (accounts.length === 0) return null;
 
   const commit = (accountId: string) => {
+    if (readOnly) return;
     const opening = openingBalances[accountId];
     if (!opening) return;
     const raw = drafts[accountId];
@@ -1188,6 +1203,7 @@ function OpeningBalancesPanel({
                   type="number"
                   step="0.01"
                   value={value}
+                  readOnly={readOnly}
                   onChange={(event) =>
                     setDrafts((current) => ({ ...current, [account.id]: event.target.value }))
                   }
@@ -1203,7 +1219,7 @@ function OpeningBalancesPanel({
                 />
                 <button
                   type="button"
-                  disabled={!hasSet}
+                  disabled={!hasSet || readOnly}
                   onClick={() => {
                     setDrafts((current) => {
                       const next = { ...current };
@@ -1288,6 +1304,7 @@ function InlineAddRow({
 }) {
   const t = useTranslations('plan');
   const tc = useTranslations('common');
+  const readOnly = useReadOnly();
   const { accountSelectLabel } = useBudgetFormat();
   const nameRef = useRef<HTMLInputElement>(null);
   const selectedLabel = labels.find((label) => label.id === draft.labelId);
@@ -1314,7 +1331,7 @@ function InlineAddRow({
         return;
       }
       event.preventDefault();
-      onSave();
+      if (!readOnly) onSave();
     }
   };
 
@@ -1423,7 +1440,8 @@ function InlineAddRow({
           <button
             type="button"
             onClick={onSave}
-            className="p-1 text-white bg-blue-600 hover:bg-blue-500 rounded"
+            disabled={readOnly}
+            className="p-1 text-white bg-blue-600 hover:bg-blue-500 rounded disabled:opacity-50"
             title={tc('saveItem')}
           >
             <Check className="w-3.5 h-3.5" />

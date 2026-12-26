@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { ClearOfflineSnapshot } from '../../components/ClearOfflineSnapshot';
 import { LoginForm } from '../../components/LoginForm';
 import { googleAuthEnabled } from '../../lib/auth';
 import { getSessionUser } from '../../lib/auth-guard';
@@ -17,5 +18,10 @@ export default async function LoginPage({
 
   const { error } = await searchParams;
 
-  return <LoginForm googleEnabled={googleAuthEnabled} showInviteError={error === 'invite'} />;
+  return (
+    <>
+      <ClearOfflineSnapshot />
+      <LoginForm googleEnabled={googleAuthEnabled} showInviteError={error === 'invite'} />
+    </>
+  );
 }

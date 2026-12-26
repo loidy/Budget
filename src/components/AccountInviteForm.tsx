@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import { Loader2, LineChart } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { authClient } from '../lib/auth-client';
+import { clearOfflineSnapshot } from '../lib/offlineStore';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface AccountInviteFormProps {
@@ -40,6 +41,9 @@ export function AccountInviteForm({
 
   const signOut = async () => {
     setPending(true);
+    await clearOfflineSnapshot().catch((error) => {
+      console.error('Failed to clear offline snapshot', error);
+    });
     await authClient.signOut({
       fetchOptions: {
         onSuccess: () => {

@@ -77,6 +77,8 @@ import { HouseSelector } from './HouseSelector';
 import { IncomeExpenseTable } from './IncomeExpenseTable';
 import { MobileDrawer } from './MobileDrawer';
 import { SaveCatalogViewButton, SavedCatalogTables } from './SavedCatalogTables';
+import { OfflineBanner } from './OfflineBanner';
+import { useReadOnly } from './ReadOnlyProvider';
 import { SummaryCards } from './SummaryCards';
 import { UserMenu } from './UserMenu';
 
@@ -115,6 +117,7 @@ interface BudgetAppProps {
   initialHouseId: string;
   initialTab: AppTabId;
   initialCatalogView: CatalogViewState;
+  savedAt?: string;
 }
 
 export function BudgetApp({
@@ -125,9 +128,11 @@ export function BudgetApp({
   initialHouseId,
   initialTab,
   initialCatalogView,
+  savedAt,
 }: BudgetAppProps) {
   const t = useTranslations();
   const { getMonthName, formatDayMonthYear } = useBudgetFormat();
+  const readOnly = useReadOnly();
   const [isSaving, startTransition] = useTransition();
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -208,6 +213,7 @@ export function BudgetApp({
    * throws, the value rolls back and the error is surfaced.
    */
   const mutate = (localUpdate: HousesMutator, persist: () => Promise<void>) => {
+    if (readOnly) return;
     setSaveError(null);
 
     startTransition(async () => {
@@ -247,6 +253,7 @@ export function BudgetApp({
 
   // Houses
   const handleAddHouse = (name: string, description: string, icon: string) => {
+    if (readOnly) return;
     const input: houseActions.NewHouseInput = {
       id: newId('house'),
       name,
@@ -307,6 +314,7 @@ export function BudgetApp({
   };
 
   const handleDeleteHouse = (houseId: string) => {
+    if (readOnly) return;
     const remaining = houses.filter((h) => h.id !== houseId);
     if (remaining[0]) {
       const nextView = defaultCatalogViewState(remaining[0]);
@@ -743,6 +751,7 @@ export function BudgetApp({
 
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans overflow-x-hidden selection:bg-blue-100 selection:text-blue-900">
+      <OfflineBanner savedAt={savedAt} />
       <div className="hidden lg:block">
         <HouseSelector {...houseSelectorProps} />
       </div>

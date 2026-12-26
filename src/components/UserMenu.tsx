@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { LogOut, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { authClient } from '../lib/auth-client';
+import { clearOfflineSnapshot } from '../lib/offlineStore';
 import type { SessionUser } from '../types';
 import { AccountSettings } from './AccountSettings';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { useReadOnly } from './ReadOnlyProvider';
 import { UsersManager } from './UsersManager';
 
 interface UserMenuProps {
@@ -26,6 +28,7 @@ const menuIconClass =
 export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
   const t = useTranslations('auth');
   const tu = useTranslations('users');
+  const readOnly = useReadOnly();
   const [usersOpen, setUsersOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [displayName, setDisplayName] = useState(user.name);
@@ -35,6 +38,10 @@ export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
   }, [user.name]);
 
   const signOut = async () => {
+    if (readOnly) return;
+    await clearOfflineSnapshot().catch((error) => {
+      console.error('Failed to clear offline snapshot', error);
+    });
     await authClient.signOut({
       fetchOptions: {
         onSuccess: () => {
@@ -51,8 +58,11 @@ export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
           <LanguageSwitcher variant="dark" />
           <button
             type="button"
-            onClick={() => setAccountOpen(true)}
-            className="flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            onClick={() => {
+              if (!readOnly) setAccountOpen(true);
+            }}
+            disabled={readOnly}
+            className="flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
             title={t('myAccount')}
           >
             <span className="truncate">{displayName || user.email}</span>
@@ -60,12 +70,19 @@ export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
           <button
             type="button"
             onClick={() => setUsersOpen(true)}
-            className={menuIconClass}
+            disabled={readOnly}
+            className={`${menuIconClass} disabled:opacity-60`}
             title={tu('title')}
           >
             <Users className="h-4 w-4" />
           </button>
-          <button type="button" onClick={signOut} className={menuIconClass} title={t('signOut')}>
+          <button
+            type="button"
+            onClick={signOut}
+            disabled={readOnly}
+            className={`${menuIconClass} disabled:opacity-60`}
+            title={t('signOut')}
+          >
             <LogOut className="h-4 w-4" />
           </button>
         </div>
@@ -74,8 +91,11 @@ export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
         <LanguageSwitcher variant="dark" />
         <button
           type="button"
-          onClick={() => setAccountOpen(true)}
-          className={headerNameClass}
+          onClick={() => {
+            if (!readOnly) setAccountOpen(true);
+          }}
+          disabled={readOnly}
+          className={`${headerNameClass} disabled:opacity-60`}
           title={t('myAccount')}
         >
           {displayName || user.email}
@@ -83,12 +103,19 @@ export function UserMenu({ user, layout = 'bar' }: UserMenuProps) {
         <button
           type="button"
           onClick={() => setUsersOpen(true)}
-          className={headerIconClass}
+          disabled={readOnly}
+          className={`${headerIconClass} disabled:opacity-60`}
           title={tu('title')}
         >
           <Users className="w-3.5 h-3.5" />
         </button>
-        <button type="button" onClick={signOut} className={headerIconClass} title={t('signOut')}>
+        <button
+          type="button"
+          onClick={signOut}
+          disabled={readOnly}
+          className={`${headerIconClass} disabled:opacity-60`}
+          title={t('signOut')}
+        >
           <LogOut className="w-3.5 h-3.5" />
         </button>
       </div>

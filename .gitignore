@@ -3,7 +3,7 @@ node_modules/
 out/
 build/
 
-# Generated Prisma client (recreated by `prisma generate`)
+# Leftover Prisma 7 generated client
 src/generated/
 
 .env

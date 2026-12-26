@@ -1,5 +1,6 @@
-import type { Prisma } from '../generated/prisma/client';
-import { prisma } from './prisma';
+import type { ResultType } from '@prisma/orm-postgres/components/runtime';
+import { or } from '@prisma/orm-postgres/orm-client';
+import { db, moneyNumber } from './prisma';
 import type {
   BankAccount,
   BudgetItemOverride,
@@ -12,41 +13,57 @@ import type {
 } from '../types';
 import { catalogViewFromRecord } from './catalogView';
 
-export const houseInclude = {
-  accounts: { orderBy: [{ position: 'asc' }, { name: 'asc' }] },
-  labels: { orderBy: [{ position: 'asc' }, { name: 'asc' }] },
-  incomes: { where: { snapshotId: null }, orderBy: [{ position: 'asc' }, { day: 'asc' }] },
-  expenses: { where: { snapshotId: null }, orderBy: [{ position: 'asc' }, { day: 'asc' }] },
-  catalogSnapshots: {
-    include: {
-      incomes: { orderBy: [{ position: 'asc' }, { day: 'asc' }] },
-      expenses: { orderBy: [{ position: 'asc' }, { day: 'asc' }] },
-    },
-    orderBy: { validUntil: 'asc' },
-  },
-  monthPlans: {
-    include: {
-      overrides: true,
-      customItems: true,
-      settledItems: true,
-      itemOrders: { orderBy: { position: 'asc' } },
-      openingBalances: true,
-    },
-  },
-  members: {
-    include: { user: { select: { id: true, name: true, email: true } } },
-    orderBy: { createdAt: 'asc' },
-  },
-  catalogTableViews: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] },
-} satisfies Prisma.HouseInclude;
-
-type HouseRecord = Prisma.HouseGetPayload<{ include: typeof houseInclude }>;
-type MonthPlanRecord = HouseRecord['monthPlans'][number];
-
-/** Prisma returns Decimal objects; the UI works with plain numbers. */
-function toNumber(value: Prisma.Decimal): number {
-  return Number(value);
+function housesQuery(userId: string) {
+  return db.orm.public.House.where((house) =>
+    or(house.ownerId.eq(userId), house.members.some({ userId }))
+  )
+    .include('accounts', (accounts) =>
+      accounts.orderBy([(account) => account.position.asc(), (account) => account.name.asc()])
+    )
+    .include('labels', (labels) =>
+      labels.orderBy([(label) => label.position.asc(), (label) => label.name.asc()])
+    )
+    .include('incomes', (incomes) =>
+      incomes
+        .where({ snapshotId: null })
+        .orderBy([(income) => income.position.asc(), (income) => income.day.asc()])
+    )
+    .include('expenses', (expenses) =>
+      expenses
+        .where({ snapshotId: null })
+        .orderBy([(expense) => expense.position.asc(), (expense) => expense.day.asc()])
+    )
+    .include('catalogSnapshots', (snapshots) =>
+      snapshots
+        .include('incomes', (incomes) =>
+          incomes.orderBy([(income) => income.position.asc(), (income) => income.day.asc()])
+        )
+        .include('expenses', (expenses) =>
+          expenses.orderBy([(expense) => expense.position.asc(), (expense) => expense.day.asc()])
+        )
+        .orderBy((snapshot) => snapshot.validUntil.asc())
+    )
+    .include('monthPlans', (plans) =>
+      plans
+        .include('overrides')
+        .include('customItems')
+        .include('settledItems')
+        .include('itemOrders', (orders) => orders.orderBy((order) => order.position.asc()))
+        .include('openingBalances')
+    )
+    .include('members', (members) =>
+      members
+        .include('user', (user) => user.select('id', 'name', 'email'))
+        .orderBy((member) => member.createdAt.asc())
+    )
+    .include('catalogTableViews', (views) =>
+      views.orderBy([(view) => view.position.asc(), (view) => view.createdAt.asc()])
+    )
+    .orderBy([(house) => house.position.asc(), (house) => house.createdAt.asc()]);
 }
+
+type HouseRecord = ResultType<ReturnType<typeof housesQuery>>;
+type MonthPlanRecord = HouseRecord['monthPlans'][number];
 
 function orUndefined<T>(value: T | null): T | undefined {
   return value ?? undefined;
@@ -75,7 +92,7 @@ function toIncome(record: HouseRecord['incomes'][number]): IncomeItem {
   return {
     id: record.id,
     name: record.name,
-    amount: toNumber(record.amount),
+    amount: moneyNumber(record.amount),
     day: record.day,
     labelId: record.labelId,
     accountId: record.accountId,
@@ -90,7 +107,7 @@ function toExpense(record: HouseRecord['expenses'][number]): ExpenseItem {
   return {
     id: record.id,
     name: record.name,
-    amount: toNumber(record.amount),
+    amount: moneyNumber(record.amount),
     day: record.day,
     frequency: record.frequency,
     month: orUndefined(record.month),
@@ -122,7 +139,7 @@ function toOverride(record: MonthPlanRecord['overrides'][number]): BudgetItemOve
     isCustom: false,
     type: record.type,
     name: record.name,
-    amount: toNumber(record.amount),
+    amount: moneyNumber(record.amount),
     day: record.day,
     accountId: record.accountId ?? '',
     labelId: record.labelId,
@@ -137,7 +154,7 @@ function toCustomItem(record: MonthPlanRecord['customItems'][number]): BudgetIte
     isCustom: true,
     type: record.type,
     name: record.name,
-    amount: toNumber(record.amount),
+    amount: moneyNumber(record.amount),
     day: record.day,
     accountId: record.accountId ?? '',
     labelId: record.labelId,
@@ -164,7 +181,7 @@ function toMonthPlan(record: MonthPlanRecord): MonthBudgetPlan {
 
   const openingBalances: Record<string, number> = {};
   for (const opening of record.openingBalances) {
-    openingBalances[opening.accountId] = toNumber(opening.amount);
+    openingBalances[opening.accountId] = moneyNumber(opening.amount);
   }
 
   return {
@@ -189,11 +206,17 @@ export function toHouse(record: HouseRecord, userId: string): House {
     description: orUndefined(record.description),
     icon: record.icon,
     role: record.ownerId === userId ? 'owner' : 'member',
-    members: record.members.map((member) => ({
-      userId: member.user.id,
-      name: member.user.name,
-      email: member.user.email,
-    })),
+    members: record.members.flatMap((member) =>
+      member.user
+        ? [
+            {
+              userId: member.user.id,
+              name: member.user.name,
+              email: member.user.email,
+            },
+          ]
+        : []
+    ),
     accounts: record.accounts.map(toAccount),
     labels: record.labels.map(toLabel),
     incomes: record.incomes.map(toIncome),
@@ -211,13 +234,6 @@ export function toHouse(record: HouseRecord, userId: string): House {
 
 /** Loads houses the user owns or has been shared, shaped like the UI `House` type. */
 export async function getHouses(userId: string): Promise<House[]> {
-  const records = await prisma.house.findMany({
-    where: {
-      OR: [{ ownerId: userId }, { members: { some: { userId } } }],
-    },
-    include: houseInclude,
-    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-  });
-
+  const records = await housesQuery(userId).all();
   return records.map((record) => toHouse(record, userId));
 }

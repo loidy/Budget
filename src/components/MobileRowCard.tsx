@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useReadOnly } from './ReadOnlyProvider';
 
 const SWIPE_THRESHOLD = 64;
 const MOVE_SLOP = 10;
@@ -47,7 +48,12 @@ export function MobileRowCard({
   children,
 }: MobileRowCardProps) {
   const t = useTranslations('common');
+  const readOnly = useReadOnly();
   const resolvedDeleteLabel = deleteLabel ?? t('confirm');
+  const tapHandler = readOnly ? undefined : onTap;
+  const editHandler = readOnly ? undefined : onEdit;
+  const deleteHandler = readOnly ? undefined : onDelete;
+  const reorderConfig = readOnly ? undefined : reorder;
   const rootRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<Gesture>({ kind: 'idle' });
   const offsetRef = useRef(0);
@@ -90,7 +96,7 @@ export function MobileRowCard({
   }, []);
 
   const findDropTarget = (clientY: number) => {
-    const group = reorder?.groupKey;
+    const group = reorderConfig?.groupKey;
     if (!group) return null;
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-mobile-row]')).filter(
       (node) => node.dataset.groupKey === group
@@ -108,7 +114,7 @@ export function MobileRowCard({
 
   const beginReorder = (pointerId: number) => {
     const root = rootRef.current;
-    if (!root || !reorder?.enabled) return;
+    if (!root || !reorderConfig?.enabled) return;
     try {
       root.setPointerCapture(pointerId);
     } catch {
@@ -132,7 +138,7 @@ export function MobileRowCard({
       startX: event.clientX,
       startY: event.clientY,
     };
-    if (reorder?.enabled) {
+    if (reorderConfig?.enabled) {
       clearLongPress();
       longPressTimer.current = window.setTimeout(() => {
         const current = gestureRef.current;
@@ -171,8 +177,8 @@ export function MobileRowCard({
 
     if (current.kind === 'swipe') {
       const dx = event.clientX - current.startX;
-      const canLeft = Boolean(onDelete);
-      const canRight = Boolean(onEdit);
+      const canLeft = Boolean(deleteHandler);
+      const canRight = Boolean(editHandler);
       const next =
         dx > 0 ? (canRight ? Math.min(dx, 120) : 0) : canLeft ? Math.max(dx, -DELETE_REVEAL) : 0;
       setSwipeOffset(next);
@@ -205,19 +211,19 @@ export function MobileRowCard({
 
     if (current.kind === 'pending') {
       gestureRef.current = { kind: 'idle' };
-      if (!cancelled) onTap?.();
+      if (!cancelled) tapHandler?.();
       return;
     }
 
     if (current.kind === 'swipe') {
       const dx = offsetRef.current;
       gestureRef.current = { kind: 'idle' };
-      if (!cancelled && dx >= SWIPE_THRESHOLD && onEdit) {
+      if (!cancelled && dx >= SWIPE_THRESHOLD && editHandler) {
         setSwipeOffset(0);
-        onEdit();
+        editHandler();
         return;
       }
-      if (!cancelled && dx <= -SWIPE_THRESHOLD && onDelete) {
+      if (!cancelled && dx <= -SWIPE_THRESHOLD && deleteHandler) {
         setSwipeOffset(-DELETE_REVEAL);
         setConfirming(true);
         clearConfirmTimer();
@@ -235,8 +241,8 @@ export function MobileRowCard({
       });
       setDragging(false);
       gestureRef.current = { kind: 'idle' };
-      if (target && reorder) {
-        reorder.onDropOn(target.id, target.place);
+      if (target && reorderConfig) {
+        reorderConfig.onDropOn(target.id, target.place);
       }
     }
   };
@@ -244,7 +250,7 @@ export function MobileRowCard({
   const handleConfirmDelete = (event: React.MouseEvent) => {
     event.stopPropagation();
     resetSwipe();
-    onDelete?.();
+    deleteHandler?.();
   };
 
   return (
@@ -252,7 +258,7 @@ export function MobileRowCard({
       ref={rootRef}
       data-mobile-row=""
       data-row-id={id}
-      data-group-key={reorder?.groupKey ?? ''}
+      data-group-key={reorderConfig?.groupKey ?? ''}
       className={`relative overflow-hidden select-none ${dragging ? 'z-10 opacity-70' : ''} ${
         '[&[data-mobile-drop=before]]:shadow-[inset_0_2px_0_0_#2563eb] [&[data-mobile-drop=after]]:shadow-[inset_0_-2px_0_0_#2563eb]'
       } ${className}`}
@@ -265,7 +271,7 @@ export function MobileRowCard({
       }}
       style={{ touchAction: 'pan-y' }}
     >
-      {onDelete && (
+      {deleteHandler && (
         <div
           className={`absolute inset-y-0 right-0 flex w-24 items-stretch ${
             offsetX < 0 || confirming ? 'opacity-100' : 'pointer-events-none opacity-0'

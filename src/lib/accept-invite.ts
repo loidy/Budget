@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from './auth';
 import { newId } from './ids';
 import { isInvitePlaceholderEmail, isInviteToken, INVITE_PLACEHOLDER_NAME, newInvitePlaceholderEmail } from './invites';
-import { prisma } from './prisma';
+import { db } from './prisma';
 
 function copyCookies(from: Response, to: NextResponse) {
   const cookies =
@@ -47,10 +47,7 @@ export async function handleHouseInviteRequest(request: NextRequest, token: stri
     return NextResponse.redirect(loginUrl);
   }
 
-  const invite = await prisma.houseInvite.findUnique({
-    where: { token },
-    select: { houseId: true },
-  });
+  const invite = await db.orm.public.HouseInvite.whereUnique({ token }).select('houseId').first();
 
   if (!invite) {
     return NextResponse.redirect(loginUrl);
@@ -60,16 +57,15 @@ export async function handleHouseInviteRequest(request: NextRequest, token: stri
 
   if (session?.user) {
     if (session.user.id) {
-      const house = await prisma.house.findUnique({
-        where: { id: invite.houseId },
-        select: { ownerId: true },
-      });
+      const house = await db.orm.public.House.whereUnique({ id: invite.houseId })
+        .select('ownerId')
+        .first();
 
       if (house && house.ownerId !== session.user.id) {
-        await prisma.houseMember.upsert({
-          where: { houseId_userId: { houseId: invite.houseId, userId: session.user.id } },
+        await db.orm.public.HouseMember.upsert({
           create: { id: newId('member'), houseId: invite.houseId, userId: session.user.id },
           update: {},
+          conflictOn: ['houseId', 'userId'],
         });
       }
     }
@@ -101,10 +97,10 @@ export async function handleHouseInviteRequest(request: NextRequest, token: stri
       return NextResponse.redirect(loginUrl);
     }
 
-    await prisma.houseMember.upsert({
-      where: { houseId_userId: { houseId: invite.houseId, userId } },
+    await db.orm.public.HouseMember.upsert({
       create: { id: newId('member'), houseId: invite.houseId, userId },
       update: {},
+      conflictOn: ['houseId', 'userId'],
     });
 
     const redirect = NextResponse.redirect(new URL('/welcome', origin));
@@ -150,10 +146,9 @@ export async function handleAccountInviteAccept(
     return NextResponse.redirect(formUrl('password'));
   }
 
-  const invite = await prisma.userInvite.findUnique({
-    where: { token },
-    select: { id: true, name: true, email: true, consumedAt: true },
-  });
+  const invite = await db.orm.public.UserInvite.whereUnique({ token })
+    .select('id', 'name', 'email', 'consumedAt')
+    .first();
 
   if (!invite || invite.consumedAt) {
     return NextResponse.redirect(loginUrl);
@@ -171,21 +166,18 @@ export async function handleAccountInviteAccept(
     return NextResponse.redirect(formUrl('name'));
   }
 
-  const existing = await prisma.user.findUnique({
-    where: { email: invite.email },
-    select: { id: true },
-  });
+  const existing = await db.orm.public.User.whereUnique({ email: invite.email }).select('id').first();
 
   if (existing) {
     return NextResponse.redirect(formUrl('exists'));
   }
 
-  const claimed = await prisma.userInvite.updateMany({
-    where: { id: invite.id, consumedAt: null },
-    data: { consumedAt: new Date() },
-  });
+  const claimed = await db.orm.public.UserInvite.where({
+    id: invite.id,
+    consumedAt: null,
+  }).updateAndCount({ consumedAt: new Date() });
 
-  if (claimed.count !== 1) {
+  if (claimed !== 1) {
     return NextResponse.redirect(loginUrl);
   }
 
@@ -201,9 +193,8 @@ export async function handleAccountInviteAccept(
 
     if (!signUp.ok) {
       console.error('Account invite sign-up failed', signUp.status, await signUp.text());
-      await prisma.userInvite.update({
-        where: { id: invite.id },
-        data: { consumedAt: null },
+      await db.orm.public.UserInvite.whereUnique({ id: invite.id }).updateFirst({
+        consumedAt: null,
       });
       return NextResponse.redirect(formUrl('signup'));
     }
@@ -213,9 +204,8 @@ export async function handleAccountInviteAccept(
     return redirect;
   } catch (error) {
     console.error('Account invite sign-up failed', error);
-    await prisma.userInvite.update({
-      where: { id: invite.id },
-      data: { consumedAt: null },
+    await db.orm.public.UserInvite.whereUnique({ id: invite.id }).updateFirst({
+      consumedAt: null,
     });
     return NextResponse.redirect(formUrl('signup'));
   }

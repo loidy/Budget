@@ -10,6 +10,7 @@ import { isInvitePlaceholderEmail } from '../lib/invites';
 import type { House } from '../types';
 import { HouseIconPicker } from './HouseIconPicker';
 import { ModalPortal } from './ModalPortal';
+import { useReadOnly } from './ReadOnlyProvider';
 
 interface HouseSettingsModalProps {
   house: House;
@@ -31,6 +32,7 @@ export function HouseSettingsModal({
   const t = useTranslations('houses');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
+  const readOnly = useReadOnly();
   const isOwner = house.role === 'owner';
   const [name, setName] = useState(house.name);
   const [description, setDescription] = useState(house.description || '');
@@ -97,12 +99,13 @@ export function HouseSettingsModal({
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
+    if (readOnly || !name.trim()) return;
     onUpdate(name.trim(), description.trim(), icon);
   };
 
   const handleShare = (event: FormEvent) => {
     event.preventDefault();
+    if (readOnly) return;
     const email = query.trim();
     if (!email.includes('@')) {
       setShareError(t('pickUserOrEmail'));
@@ -115,6 +118,7 @@ export function HouseSettingsModal({
   };
 
   const handleSelectUser = (user: ListedUser) => {
+    if (readOnly) return;
     setShareError(null);
     onShare(user.email);
     setQuery('');
@@ -135,6 +139,7 @@ export function HouseSettingsModal({
   };
 
   const handleDelete = () => {
+    if (readOnly) return;
     if (confirm(t('confirmDeleteHouse', { name: house.name }))) {
       onDelete();
       onClose();
@@ -194,7 +199,8 @@ export function HouseSettingsModal({
           <div className="flex justify-end pt-1">
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg shadow-sm"
+              disabled={readOnly}
+              className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg shadow-sm"
             >
               {t('saveChanges')}
             </button>
@@ -286,7 +292,8 @@ export function HouseSettingsModal({
                 </div>
                 <button
                   type="submit"
-                  className="px-3 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg shrink-0"
+                  disabled={readOnly}
+                  className="px-3 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg shrink-0"
                 >
                   {tc('add')}
                 </button>
@@ -312,7 +319,8 @@ export function HouseSettingsModal({
                   <button
                     type="button"
                     onClick={() => onUnshare(member.userId)}
-                    className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg"
+                    disabled={readOnly}
+                    className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg disabled:opacity-50"
                     title={t('removeAccess')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -331,7 +339,8 @@ export function HouseSettingsModal({
             <button
               type="button"
               onClick={handleDelete}
-              className="w-full flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-300 bg-rose-950/40 hover:bg-rose-950/70 border border-rose-800/50 rounded-lg transition-colors"
+              disabled={readOnly}
+              className="w-full flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-300 bg-rose-950/40 hover:bg-rose-950/70 disabled:opacity-50 border border-rose-800/50 rounded-lg transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               {t('deleteHouse')}

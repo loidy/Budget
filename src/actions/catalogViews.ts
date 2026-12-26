@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requireHouseAccess } from '../lib/auth-guard';
 import { CATALOG_KINDS, CATALOG_SORT_KEYS, type CatalogSortDir, type CatalogSortKey } from '../types';
-import { prisma } from '../lib/prisma';
+import { db } from '../lib/prisma';
 import * as v from '../lib/validation';
 
 const SORT_DIRS = ['asc', 'desc'] as const satisfies readonly CatalogSortDir[];
@@ -34,18 +34,17 @@ export async function createCatalogTableView(
   view: CatalogTableViewInput
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
-  const { _max } = await prisma.catalogTableView.aggregate({
-    where: { houseId: scopedHouseId },
-    _max: { position: true },
-  });
+  const { maxPosition } = await db.orm.public.CatalogTableView.where({
+    houseId: scopedHouseId,
+  }).aggregate((aggregate) => ({
+    maxPosition: aggregate.max('position'),
+  }));
 
-  await prisma.catalogTableView.create({
-    data: {
-      id: v.id(view.id, 'id'),
-      houseId: scopedHouseId,
-      position: (_max.position ?? -1) + 1,
-      ...viewFields(view),
-    },
+  await db.orm.public.CatalogTableView.create({
+    id: v.id(view.id, 'id'),
+    houseId: scopedHouseId,
+    position: (maxPosition ?? -1) + 1,
+    ...viewFields(view),
   });
 
   revalidatePath('/');
@@ -58,10 +57,10 @@ export async function updateCatalogTableView(
 ): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
 
-  await prisma.catalogTableView.updateMany({
-    where: { id: v.id(viewId, 'viewId'), houseId: scopedHouseId },
-    data: { name: v.text(patch.name, 'name') },
-  });
+  await db.orm.public.CatalogTableView.where({
+    id: v.id(viewId, 'viewId'),
+    houseId: scopedHouseId,
+  }).updateAll({ name: v.text(patch.name, 'name') });
 
   revalidatePath('/');
 }
@@ -69,9 +68,10 @@ export async function updateCatalogTableView(
 export async function deleteCatalogTableView(houseId: string, viewId: string): Promise<void> {
   const { houseId: scopedHouseId } = await requireHouseAccess(houseId);
 
-  await prisma.catalogTableView.deleteMany({
-    where: { id: v.id(viewId, 'viewId'), houseId: scopedHouseId },
-  });
+  await db.orm.public.CatalogTableView.where({
+    id: v.id(viewId, 'viewId'),
+    houseId: scopedHouseId,
+  }).deleteAll();
 
   revalidatePath('/');
 }

@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { and } from '@prisma/orm-postgres/orm-client';
 import { errorText } from '../i18n/fail';
 import { requireHouseAccess } from '../lib/auth-guard';
-import { prisma } from '../lib/prisma';
+import { db } from '../lib/prisma';
 import * as v from '../lib/validation';
 import { buildCatalogIdMap } from '../utils/budgetLogic';
 
@@ -19,78 +20,60 @@ type SnapshotRecord = {
   expenses: Array<{ id: string; sourceItemId: string | null }>;
 };
 
+type QueryClient = Pick<typeof db, 'orm'>;
+
 function snapshotItems(snapshot: SnapshotRecord) {
   return [...snapshot.incomes, ...snapshot.expenses];
 }
 
 async function loadSnapshots(houseId: string): Promise<SnapshotRecord[]> {
-  return prisma.catalogSnapshot.findMany({
-    where: { houseId },
-    select: {
-      id: true,
-      validUntil: true,
-      incomes: { select: { id: true, sourceItemId: true } },
-      expenses: { select: { id: true, sourceItemId: true } },
-    },
-    orderBy: { validUntil: 'asc' },
-  });
+  return db.orm.public.CatalogSnapshot.where({ houseId })
+    .include('incomes', (incomes) => incomes.select('id', 'sourceItemId'))
+    .include('expenses', (expenses) => expenses.select('id', 'sourceItemId'))
+    .select('id', 'validUntil')
+    .orderBy((snapshot) => snapshot.validUntil.asc())
+    .all();
 }
 
 async function loadMainItems(houseId: string) {
   const [incomes, expenses] = await Promise.all([
-    prisma.income.findMany({
-      where: { houseId, snapshotId: null },
-      select: { id: true, sourceItemId: true },
-    }),
-    prisma.expense.findMany({
-      where: { houseId, snapshotId: null },
-      select: { id: true, sourceItemId: true },
-    }),
+    db.orm.public.Income.where({ houseId, snapshotId: null }).select('id', 'sourceItemId').all(),
+    db.orm.public.Expense.where({ houseId, snapshotId: null }).select('id', 'sourceItemId').all(),
   ]);
 
   return [...incomes, ...expenses];
 }
 
 async function remapPlanReferences(
-  db: {
-    monthPlan: { findMany: typeof prisma.monthPlan.findMany };
-    planOverride: { updateMany: typeof prisma.planOverride.updateMany };
-    settledItem: { updateMany: typeof prisma.settledItem.updateMany };
-    planItemOrder: { updateMany: typeof prisma.planItemOrder.updateMany };
-  },
+  client: QueryClient,
   houseId: string,
   range: { gt?: string; lte: string },
   idMap: Map<string, string>
 ): Promise<void> {
   if (idMap.size === 0) return;
 
-  const plans = await db.monthPlan.findMany({
-    where: {
-      houseId,
-      monthKey: {
-        ...(range.gt ? { gt: range.gt } : {}),
-        lte: range.lte,
-      },
-    },
-    select: { id: true },
-  });
+  let plansQuery = client.orm.public.MonthPlan.where({ houseId }).where((plan) =>
+    plan.monthKey.lte(range.lte)
+  );
+  if (range.gt) {
+    plansQuery = plansQuery.where((plan) => plan.monthKey.gt(range.gt!));
+  }
+
+  const plans = await plansQuery.select('id').all();
   if (plans.length === 0) return;
 
   const planIds = plans.map((plan) => plan.id);
 
   for (const [fromId, toId] of idMap) {
-    await db.planOverride.updateMany({
-      where: { monthPlanId: { in: planIds }, originalItemId: fromId },
-      data: { originalItemId: toId },
-    });
-    await db.settledItem.updateMany({
-      where: { monthPlanId: { in: planIds }, itemId: fromId },
-      data: { itemId: toId },
-    });
-    await db.planItemOrder.updateMany({
-      where: { monthPlanId: { in: planIds }, itemId: fromId },
-      data: { itemId: toId },
-    });
+    await client.orm.public.PlanOverride.where((override) =>
+      and(override.monthPlanId.in(planIds), override.originalItemId.eq(fromId))
+    ).updateAll({ originalItemId: toId });
+    await client.orm.public.SettledItem.where((item) =>
+      and(item.monthPlanId.in(planIds), item.itemId.eq(fromId))
+    ).updateAll({ itemId: toId });
+    await client.orm.public.PlanItemOrder.where((item) =>
+      and(item.monthPlanId.in(planIds), item.itemId.eq(fromId))
+    ).updateAll({ itemId: toId });
   }
 }
 
@@ -147,8 +130,8 @@ export async function lockCatalog(
   }
 
   const [mainIncomes, mainExpenses] = await Promise.all([
-    prisma.income.findMany({ where: { houseId: scopedHouseId, snapshotId: null } }),
-    prisma.expense.findMany({ where: { houseId: scopedHouseId, snapshotId: null } }),
+    db.orm.public.Income.where({ houseId: scopedHouseId, snapshotId: null }).all(),
+    db.orm.public.Expense.where({ houseId: scopedHouseId, snapshotId: null }).all(),
   ]);
 
   const mainIds = new Set([...mainIncomes, ...mainExpenses].map((item) => item.id));
@@ -161,62 +144,62 @@ export async function lockCatalog(
   const expenseById = new Map(mainExpenses.map((item) => [item.id, item]));
   const idMap = new Map(copies.map((copy) => [copy.sourceId, copy.id]));
 
-  await prisma.$transaction(async (tx) => {
-    await tx.catalogSnapshot.create({
-      data: {
-        id: snapshotId,
-        houseId: scopedHouseId,
-        validUntil,
-      },
+  await db.transaction(async (tx) => {
+    await tx.orm.public.CatalogSnapshot.create({
+      id: snapshotId,
+      houseId: scopedHouseId,
+      validUntil,
     });
 
-    await tx.income.createMany({
-      data: copies.flatMap((copy) => {
-        const income = incomeById.get(copy.sourceId);
-        if (!income) return [];
-        return [
-          {
-            id: copy.id,
-            houseId: scopedHouseId,
-            snapshotId,
-            sourceItemId: income.id,
-            name: income.name,
-            amount: income.amount,
-            day: income.day,
-            labelId: income.labelId,
-            accountId: income.accountId,
-            notes: income.notes,
-            isActive: income.isActive,
-            position: income.position,
-          },
-        ];
-      }),
+    const incomeCopies = copies.flatMap((copy) => {
+      const income = incomeById.get(copy.sourceId);
+      if (!income) return [];
+      return [
+        {
+          id: copy.id,
+          houseId: scopedHouseId,
+          snapshotId,
+          sourceItemId: income.id,
+          name: income.name,
+          amount: income.amount,
+          day: income.day,
+          labelId: income.labelId,
+          accountId: income.accountId,
+          notes: income.notes,
+          isActive: income.isActive,
+          position: income.position,
+        },
+      ];
     });
+    if (incomeCopies.length > 0) {
+      await tx.orm.public.Income.createAll(incomeCopies);
+    }
 
-    await tx.expense.createMany({
-      data: copies.flatMap((copy) => {
-        const expense = expenseById.get(copy.sourceId);
-        if (!expense) return [];
-        return [
-          {
-            id: copy.id,
-            houseId: scopedHouseId,
-            snapshotId,
-            sourceItemId: expense.id,
-            name: expense.name,
-            amount: expense.amount,
-            day: expense.day,
-            frequency: expense.frequency,
-            month: expense.month,
-            labelId: expense.labelId,
-            accountId: expense.accountId,
-            notes: expense.notes,
-            isActive: expense.isActive,
-            position: expense.position,
-          },
-        ];
-      }),
+    const expenseCopies = copies.flatMap((copy) => {
+      const expense = expenseById.get(copy.sourceId);
+      if (!expense) return [];
+      return [
+        {
+          id: copy.id,
+          houseId: scopedHouseId,
+          snapshotId,
+          sourceItemId: expense.id,
+          name: expense.name,
+          amount: expense.amount,
+          day: expense.day,
+          frequency: expense.frequency,
+          month: expense.month,
+          labelId: expense.labelId,
+          accountId: expense.accountId,
+          notes: expense.notes,
+          isActive: expense.isActive,
+          position: expense.position,
+        },
+      ];
     });
+    if (expenseCopies.length > 0) {
+      await tx.orm.public.Expense.createAll(expenseCopies);
+    }
 
     await remapPlanReferences(
       tx,
@@ -249,24 +232,24 @@ export async function updateCatalogSnapshotValidUntil(
 
   if (nextValidUntil > current.validUntil) {
     await remapPlanReferences(
-      prisma,
+      db,
       scopedHouseId,
       { gt: current.validUntil, lte: nextValidUntil },
       buildCatalogIdMap(neighbourItems, currentItems)
     );
   } else {
     await remapPlanReferences(
-      prisma,
+      db,
       scopedHouseId,
       { gt: nextValidUntil, lte: current.validUntil },
       buildCatalogIdMap(currentItems, neighbourItems)
     );
   }
 
-  await prisma.catalogSnapshot.updateMany({
-    where: { id: scopedSnapshotId, houseId: scopedHouseId },
-    data: { validUntil: nextValidUntil },
-  });
+  await db.orm.public.CatalogSnapshot.where({
+    id: scopedSnapshotId,
+    houseId: scopedHouseId,
+  }).updateAll({ validUntil: nextValidUntil });
 
   revalidatePath('/');
 }
@@ -287,15 +270,16 @@ export async function deleteCatalogSnapshot(houseId: string, snapshotId: string)
   const neighbourItems = nextSnapshot ? snapshotItems(nextSnapshot) : await loadMainItems(scopedHouseId);
 
   await remapPlanReferences(
-    prisma,
+    db,
     scopedHouseId,
     { gt: previous?.validUntil, lte: current.validUntil },
     buildCatalogIdMap(snapshotItems(current), neighbourItems)
   );
 
-  await prisma.catalogSnapshot.deleteMany({
-    where: { id: scopedSnapshotId, houseId: scopedHouseId },
-  });
+  await db.orm.public.CatalogSnapshot.where({
+    id: scopedSnapshotId,
+    houseId: scopedHouseId,
+  }).deleteAll();
 
   revalidatePath('/');
 }

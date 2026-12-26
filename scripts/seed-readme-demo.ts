@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { createAuth } from '../src/lib/auth';
-import { prisma } from '../src/lib/prisma';
+import { db, money } from '../src/lib/prisma';
 
 /**
  * Local-only sample data used to record docs/demo.gif. Does not touch houses
@@ -64,33 +64,29 @@ async function seedHome(ownerId: string, position: number) {
   const utilities = 'demo-lbl-utilities';
   const health = 'demo-lbl-health';
 
-  await prisma.house.create({
-    data: {
-      id: houseId,
-      name: 'Oak Street Home',
-      description: 'Household cash flow for rent, bills, and savings',
-      icon: 'home',
-      position,
-      ownerId,
-      accounts: {
-        create: [
-          { id: checking, name: 'Checking', color: '#2563eb', visibility: 0, position: 0 },
-          { id: savings, name: 'Savings', color: '#059669', visibility: 1, position: 1 },
-          { id: card, name: 'Credit card', color: '#db2777', visibility: 0, position: 2 },
-        ],
-      },
-      labels: {
-        create: [
-          { id: housing, name: 'Housing', color: '#f59e0b', accountId: checking, position: 0 },
-          { id: groceries, name: 'Groceries', color: '#10b981', accountId: checking, position: 1 },
-          { id: utilities, name: 'Utilities', color: '#06b6d4', accountId: checking, position: 2 },
-          { id: transport, name: 'Transport', color: '#3b82f6', accountId: checking, position: 3 },
-          { id: health, name: 'Health', color: '#ec4899', accountId: checking, position: 4 },
-          { id: income, name: 'Income', color: '#22c55e', accountId: checking, position: 5 },
-          { id: subs, name: 'Subscriptions', color: '#8b5cf6', accountId: card, position: 6 },
-        ],
-      },
-    },
+  await db.orm.public.House.create({
+    id: houseId,
+    name: 'Oak Street Home',
+    description: 'Household cash flow for rent, bills, and savings',
+    icon: 'home',
+    position,
+    ownerId,
+    accounts: (accounts) =>
+      accounts.create([
+        { id: checking, name: 'Checking', color: '#2563eb', visibility: 0, position: 0 },
+        { id: savings, name: 'Savings', color: '#059669', visibility: 1, position: 1 },
+        { id: card, name: 'Credit card', color: '#db2777', visibility: 0, position: 2 },
+      ]),
+    labels: (labels) =>
+      labels.create([
+        { id: housing, name: 'Housing', color: '#f59e0b', accountId: checking, position: 0 },
+        { id: groceries, name: 'Groceries', color: '#10b981', accountId: checking, position: 1 },
+        { id: utilities, name: 'Utilities', color: '#06b6d4', accountId: checking, position: 2 },
+        { id: transport, name: 'Transport', color: '#3b82f6', accountId: checking, position: 3 },
+        { id: health, name: 'Health', color: '#ec4899', accountId: checking, position: 4 },
+        { id: income, name: 'Income', color: '#22c55e', accountId: checking, position: 5 },
+        { id: subs, name: 'Subscriptions', color: '#8b5cf6', accountId: card, position: 6 },
+      ]),
   });
 
   const incomes = [
@@ -115,38 +111,37 @@ async function seedHome(ownerId: string, position: number) {
     { id: 'demo-exp-homeins', name: 'Home insurance', amount: 210, day: 20, frequency: 'annual' as const, month: 1, labelId: housing, position: 15 },
   ];
 
-  await prisma.income.createMany({
-    data: incomes.map((row) => ({
+  await db.orm.public.Income.createAll(
+    incomes.map((row) => ({
       ...row,
+      amount: money(row.amount),
       houseId,
       accountId: null,
       isActive: true,
-    })),
-  });
+    }))
+  );
 
-  await prisma.expense.createMany({
-    data: expenses.map((row) => ({
+  await db.orm.public.Expense.createAll(
+    expenses.map((row) => ({
       ...row,
+      amount: money(row.amount),
       houseId,
       accountId: null,
       isActive: true,
-    })),
-  });
+    }))
+  );
 
   const januaryPlanId = 'demo-plan-home-jan';
-  await prisma.monthPlan.create({
-    data: {
-      id: januaryPlanId,
-      houseId,
-      monthKey: JANUARY,
-      openingBalances: {
-        create: [
-          { id: 'demo-ob-home-jan-checking', accountId: checking, amount: 2140 },
-          { id: 'demo-ob-home-jan-savings', accountId: savings, amount: 6400 },
-          { id: 'demo-ob-home-jan-card', accountId: card, amount: -180 },
-        ],
-      },
-    },
+  await db.orm.public.MonthPlan.create({
+    id: januaryPlanId,
+    houseId,
+    monthKey: JANUARY,
+    openingBalances: (balances) =>
+      balances.create([
+        { id: 'demo-ob-home-jan-checking', accountId: checking, amount: money(2140) },
+        { id: 'demo-ob-home-jan-savings', accountId: savings, amount: money(6400) },
+        { id: 'demo-ob-home-jan-card', accountId: card, amount: money(-180) },
+      ]),
   });
 
   const currentPlanId = 'demo-plan-home-now';
@@ -170,34 +165,32 @@ async function seedHome(ownerId: string, position: number) {
     return day < today;
   });
 
-  await prisma.monthPlan.create({
-    data: {
-      id: currentPlanId,
-      houseId,
-      monthKey: CURRENT_MONTH,
-      settledItems: {
-        create: paidIds.map((itemId, index) => ({
+  await db.orm.public.MonthPlan.create({
+    id: currentPlanId,
+    houseId,
+    monthKey: CURRENT_MONTH,
+    settledItems: (items) =>
+      items.create(
+        paidIds.map((itemId, index) => ({
           id: `demo-settled-home-${index}`,
           itemId,
           settled: true,
-        })),
-      },
-      customItems: {
-        create: [
-          {
-            id: 'demo-custom-gift',
-            type: 'expense',
-            name: 'Birthday gift',
-            amount: 75,
-            day: Math.min(today + 3, 28),
-            accountId: checking,
-            labelId: null,
-            isPaid: false,
-            notes: 'One-off this month',
-          },
-        ],
-      },
-    },
+        }))
+      ),
+    customItems: (items) =>
+      items.create([
+        {
+          id: 'demo-custom-gift',
+          type: 'expense',
+          name: 'Birthday gift',
+          amount: money(75),
+          day: Math.min(today + 3, 28),
+          accountId: checking,
+          labelId: null,
+          isPaid: false,
+          notes: 'One-off this month',
+        },
+      ]),
   });
 }
 
@@ -211,61 +204,50 @@ async function seedStudio(ownerId: string, position: number) {
   const contractors = 'demo-lbl-contractors';
   const office = 'demo-lbl-office';
 
-  await prisma.house.create({
-    data: {
-      id: houseId,
-      name: 'Northwind Studio',
-      description: 'Freelance practice: retainers, tools, and tax reserve',
-      icon: 'laptop',
-      position,
-      ownerId,
-      accounts: {
-        create: [
-          { id: operating, name: 'Operating', color: '#2563eb', visibility: 0, position: 0 },
-          { id: tax, name: 'Tax reserve', color: '#d97706', visibility: 1, position: 1 },
-        ],
-      },
-      labels: {
-        create: [
-          { id: clients, name: 'Clients', color: '#22c55e', accountId: operating, position: 0 },
-          { id: software, name: 'Software', color: '#8b5cf6', accountId: operating, position: 1 },
-          { id: contractors, name: 'Contractors', color: '#f59e0b', accountId: operating, position: 2 },
-          { id: office, name: 'Office', color: '#06b6d4', accountId: operating, position: 3 },
-        ],
-      },
-    },
+  await db.orm.public.House.create({
+    id: houseId,
+    name: 'Northwind Studio',
+    description: 'Freelance practice: retainers, tools, and tax reserve',
+    icon: 'laptop',
+    position,
+    ownerId,
+    accounts: (accounts) =>
+      accounts.create([
+        { id: operating, name: 'Operating', color: '#2563eb', visibility: 0, position: 0 },
+        { id: tax, name: 'Tax reserve', color: '#d97706', visibility: 1, position: 1 },
+      ]),
+    labels: (labels) =>
+      labels.create([
+        { id: clients, name: 'Clients', color: '#22c55e', accountId: operating, position: 0 },
+        { id: software, name: 'Software', color: '#8b5cf6', accountId: operating, position: 1 },
+        { id: contractors, name: 'Contractors', color: '#f59e0b', accountId: operating, position: 2 },
+        { id: office, name: 'Office', color: '#06b6d4', accountId: operating, position: 3 },
+      ]),
   });
 
-  await prisma.income.createMany({
-    data: [
-      { id: 'demo-inc-retainer', houseId, name: 'Design retainer', amount: 2400, day: 5, labelId: clients, position: 0, isActive: true },
-      { id: 'demo-inc-project', houseId, name: 'Brand project', amount: 1800, day: 22, labelId: clients, position: 1, isActive: true },
-    ],
-  });
+  await db.orm.public.Income.createAll([
+    { id: 'demo-inc-retainer', houseId, name: 'Design retainer', amount: money(2400), day: 5, labelId: clients, position: 0, isActive: true },
+    { id: 'demo-inc-project', houseId, name: 'Brand project', amount: money(1800), day: 22, labelId: clients, position: 1, isActive: true },
+  ]);
 
-  await prisma.expense.createMany({
-    data: [
-      { id: 'demo-exp-adobe', houseId, name: 'Adobe CC', amount: 68, day: 4, frequency: 'monthly', month: null, labelId: software, position: 2, isActive: true },
-      { id: 'demo-exp-github', houseId, name: 'GitHub', amount: 4, day: 8, frequency: 'monthly', month: null, labelId: software, position: 3, isActive: true },
-      { id: 'demo-exp-contractor', houseId, name: 'Motion contractor', amount: 900, day: 16, frequency: 'monthly', month: null, labelId: contractors, position: 4, isActive: true },
-      { id: 'demo-exp-cowork', houseId, name: 'Coworking', amount: 220, day: 1, frequency: 'monthly', month: null, labelId: office, position: 5, isActive: true },
-      { id: 'demo-exp-account', houseId, name: 'Accounting', amount: 80, day: 10, frequency: 'monthly', month: null, labelId: office, position: 6, isActive: true },
-      { id: 'demo-exp-tax', houseId, name: 'Quarterly tax', amount: 1400, day: 20, frequency: 'annual', month: 3, labelId: null, accountId: tax, position: 7, isActive: true },
-    ],
-  });
+  await db.orm.public.Expense.createAll([
+    { id: 'demo-exp-adobe', houseId, name: 'Adobe CC', amount: money(68), day: 4, frequency: 'monthly', month: null, labelId: software, position: 2, isActive: true },
+    { id: 'demo-exp-github', houseId, name: 'GitHub', amount: money(4), day: 8, frequency: 'monthly', month: null, labelId: software, position: 3, isActive: true },
+    { id: 'demo-exp-contractor', houseId, name: 'Motion contractor', amount: money(900), day: 16, frequency: 'monthly', month: null, labelId: contractors, position: 4, isActive: true },
+    { id: 'demo-exp-cowork', houseId, name: 'Coworking', amount: money(220), day: 1, frequency: 'monthly', month: null, labelId: office, position: 5, isActive: true },
+    { id: 'demo-exp-account', houseId, name: 'Accounting', amount: money(80), day: 10, frequency: 'monthly', month: null, labelId: office, position: 6, isActive: true },
+    { id: 'demo-exp-tax', houseId, name: 'Quarterly tax', amount: money(1400), day: 20, frequency: 'annual', month: 3, labelId: null, accountId: tax, position: 7, isActive: true },
+  ]);
 
-  await prisma.monthPlan.create({
-    data: {
-      id: 'demo-plan-studio-jan',
-      houseId,
-      monthKey: JANUARY,
-      openingBalances: {
-        create: [
-          { id: 'demo-ob-studio-jan-op', accountId: operating, amount: 4120 },
-          { id: 'demo-ob-studio-jan-tax', accountId: tax, amount: 2600 },
-        ],
-      },
-    },
+  await db.orm.public.MonthPlan.create({
+    id: 'demo-plan-studio-jan',
+    houseId,
+    monthKey: JANUARY,
+    openingBalances: (balances) =>
+      balances.create([
+        { id: 'demo-ob-studio-jan-op', accountId: operating, amount: money(4120) },
+        { id: 'demo-ob-studio-jan-tax', accountId: tax, amount: money(2600) },
+      ]),
   });
 }
 
@@ -278,7 +260,7 @@ async function main() {
   }
 
   const userId = await ensureDemoUser();
-  await prisma.house.deleteMany({ where: { ownerId: userId } });
+  await db.orm.public.House.where({ ownerId: userId }).deleteAll();
   await seedHome(userId, 0);
   await seedStudio(userId, 1);
 
@@ -291,5 +273,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.close();
   });

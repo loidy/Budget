@@ -1,7 +1,15 @@
 {
   "meta": {
     "title": "House & Business Budget Planner",
+    "shortName": "Budget",
     "description": "Multi-house cash flow and budgeting application with synchronized income/expense tables, label-to-account mapping, monthly timeline, and interactive cash flow chart."
+  },
+  "offline": {
+    "banner": "Offline, view only",
+    "savedAt": "Saved {time}",
+    "retry": "Retry",
+    "noDataTitle": "No saved data yet",
+    "noDataLead": "Connect once while signed in to load your budget. After that, this device can show it without a connection."
   },
   "language": {
     "label": "Language",

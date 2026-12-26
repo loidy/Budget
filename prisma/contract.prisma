@@ -1,10 +1,8 @@
-generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-}
+// use prisma-8
 
-datasource db {
-  provider = "postgresql"
+capabilities {
+  +postgres18
+  +postgresDriver
 }
 
 enum ExpenseFrequency {
@@ -20,7 +18,7 @@ enum BudgetItemType {
 model User {
   id            String    @id
   name          String
-  email         String
+  email         String    @unique
   emailVerified Boolean
   image         String?
   createdAt     DateTime
@@ -31,14 +29,13 @@ model User {
   memberships   HouseMember[]
   userInvites   UserInvite[]
 
-  @@unique([email])
   @@map("user")
 }
 
 model Session {
   id        String   @id
   expiresAt DateTime
-  token     String
+  token     String   @unique
   createdAt DateTime
   updatedAt DateTime
   ipAddress String?
@@ -46,7 +43,6 @@ model Session {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([token])
   @@index([userId])
   @@map("session")
 }
@@ -72,12 +68,12 @@ model Account {
 }
 
 model Verification {
-  id         String    @id
+  id         String   @id
   identifier String
   value      String
   expiresAt  DateTime
-  createdAt  DateTime?
-  updatedAt  DateTime?
+  createdAt  DateTime
+  updatedAt  DateTime
 
   @@index([identifier])
   @@map("verification")
@@ -92,18 +88,18 @@ model House {
   position    Int      @default(0)
   ownerId     String
   createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  updatedAt   temporal.UpdatedAt
 
-  owner      User          @relation("HouseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  members    HouseMember[]
-  invite     HouseInvite?
-  accounts   BankAccount[]
-  labels     Label[]
-  incomes    Income[]
-  expenses   Expense[]
-  monthPlans MonthPlan[]
+  owner             User               @relation("HouseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members           HouseMember[]
+  invite            HouseInvite?
+  accounts          BankAccount[]
+  labels            Label[]
+  incomes           Income[]
+  expenses          Expense[]
+  monthPlans        MonthPlan[]
   catalogTableViews CatalogTableView[]
-  catalogSnapshots CatalogSnapshot[]
+  catalogSnapshots  CatalogSnapshot[]
 
   @@index([position])
   @@index([ownerId])
@@ -200,7 +196,7 @@ model Income {
   id           String  @id
   houseId      String
   name         String
-  amount       Decimal @db.Decimal(14, 2)
+  amount       Decimal(as: string, precision: 14, scale: 2)
   day          Int
   labelId      String?
   accountId    String?
@@ -225,7 +221,7 @@ model Expense {
   id           String           @id
   houseId      String
   name         String
-  amount       Decimal          @db.Decimal(14, 2)
+  amount       Decimal(as: string, precision: 14, scale: 2)
   day          Int
   frequency    ExpenseFrequency @default(monthly)
   month        Int?
@@ -286,7 +282,7 @@ model PlanOverride {
   originalItemId String
   type           BudgetItemType
   name           String
-  amount         Decimal        @db.Decimal(14, 2)
+  amount         Decimal(as: string, precision: 14, scale: 2)
   day            Int
   accountId      String?
   labelId        String?
@@ -307,7 +303,7 @@ model CustomItem {
   monthPlanId String
   type        BudgetItemType
   name        String
-  amount      Decimal        @db.Decimal(14, 2)
+  amount      Decimal(as: string, precision: 14, scale: 2)
   day         Int
   accountId   String?
   labelId     String?
@@ -338,10 +334,10 @@ model PlanItemOrder {
 /// Per-account opening balance for a month. Missing rows mean "use the
 /// previous month's end balance" (0 if that month has no stored openings).
 model OpeningBalance {
-  id          String  @id
+  id          String @id
   monthPlanId String
   accountId   String
-  amount      Decimal @db.Decimal(14, 2)
+  amount      Decimal(as: string, precision: 14, scale: 2)
 
   monthPlan MonthPlan   @relation(fields: [monthPlanId], references: [id], onDelete: Cascade)
   account   BankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -375,7 +371,7 @@ model CatalogTableView {
   sortKey    String
   sortDir    String
   createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  updatedAt  temporal.UpdatedAt
 
   house House @relation(fields: [houseId], references: [id], onDelete: Cascade)
 

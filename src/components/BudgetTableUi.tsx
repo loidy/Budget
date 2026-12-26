@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, ChevronsUpDown, GripVertical, Plus, Tag, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useReadOnly } from './ReadOnlyProvider';
 
 export type SortDir = 'asc' | 'desc';
 
@@ -331,6 +332,7 @@ export function InlineSelect({
 
 export function DeleteConfirmButton({ onConfirm, title }: { onConfirm: () => void; title: string }) {
   const t = useTranslations('common');
+  const readOnly = useReadOnly();
   const [confirming, setConfirming] = useState(false);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -372,6 +374,8 @@ export function DeleteConfirmButton({ onConfirm, title }: { onConfirm: () => voi
       window.removeEventListener('resize', updateAnchor);
     };
   }, [confirming]);
+
+  if (readOnly) return null;
 
   return (
     <div ref={rootRef} className="relative inline-flex shrink-0 items-center justify-center">
@@ -425,6 +429,8 @@ export function OrderHandle({
   onDragEnd: () => void;
 }) {
   const t = useTranslations('common');
+  const readOnly = useReadOnly();
+  if (readOnly) return null;
   if (!enabled) {
     return (
       <span
@@ -463,6 +469,8 @@ export function InsertGapRow({
   inactive?: boolean;
 }) {
   const t = useTranslations('common');
+  const readOnly = useReadOnly();
+  if (readOnly) return null;
   return (
     <tr className={`group/insert ${inactive ? 'pointer-events-none' : ''}`}>
       <td colSpan={columnCount} className="p-0 h-2 relative overflow-visible">
